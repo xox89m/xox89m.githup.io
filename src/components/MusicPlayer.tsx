@@ -11,7 +11,6 @@ import {
   X,
   Plus,
   Trash2,
-  ListMusic,
   Youtube,
   Disc3,
   CheckCircle2,
@@ -31,7 +30,11 @@ import {
   SlidersHorizontal,
   ExternalLink,
   Loader2,
-  AlignLeft
+  AlignLeft,
+  Film,
+  Link2,
+  Radio,
+  Globe
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useMusic } from '../hooks/useMusic';
@@ -43,8 +46,19 @@ import {
   LYRICS_STARLOST,
   getTrackCoverUrl,
   getTrackAccentColor,
+  isAdFreeTrack,
+  getTrackSourceLabel,
   TrackCategory
 } from '../services/musicStore';
+import {
+  AudiusTrack,
+  AUDIUS_GENRE_CHIPS,
+  searchAudiusTracks,
+  getTrendingAudiusTracks,
+  isAudiusUrl,
+  resolveAudiusUrl
+} from '../services/audiusService';
+import { VideoToAudioConverter } from './VideoToAudioConverter';
 import { loadCustomAudio, saveCustomAudio, deleteCustomAudio } from '../utils/audioStorage';
 import { soundManager } from '../utils/audio';
 
@@ -60,10 +74,12 @@ interface Props {
 }
 
 type ModalViewTab = 'now' | 'queue' | 'lyrics' | 'add';
-type FilterCategory = 'all' | TrackCategory;
+type AddSubMode = 'convert' | 'url' | 'upload';
+type FilterCategory = 'all' | 'adfree' | TrackCategory;
 
 const CATEGORY_TABS: Array<{ id: FilterCategory; label: string }> = [
   { id: 'all', label: 'ทั้งหมด' },
+  { id: 'adfree', label: 'ไม่มีโฆษณา' },
   { id: 'thai', label: 'เพลงไทย' },
   { id: 'indie', label: 'อินดี้' },
   { id: 'lofi', label: 'Lofi โฟกัส' },
@@ -179,8 +195,16 @@ export const MusicPlayer: React.FC<Props> = ({
   } = useMusic();
 
   const [activeTab, setActiveTab] = useState<ModalViewTab>('queue');
+  const [addSubMode, setAddSubMode] = useState<AddSubMode>('convert');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<FilterCategory>('all');
+
+  // Audius live ad-free search & trending state
+  const [audiusGenre, setAudiusGenre] = useState<string>('all');
+  const [audiusTrending, setAudiusTrending] = useState<AudiusTrack[]>([]);
+  const [audiusSearchResults, setAudiusSearchResults] = useState<AudiusTrack[]>([]);
+  const [isLoadingAudius, setIsLoadingAudius] = useState<boolean>(false);
+  const [audiusError, setAudiusError] = useState<string | null>(null);
 
   // Admin & user inline delete confirmation states
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -213,7 +237,9 @@ export const MusicPlayer: React.FC<Props> = ({
   const [inputUrl, setInputUrl] = useState<string>('');
   const [inputTitle, setInputTitle] = useState<string>('');
   const [inputArtist, setInputArtist] = useState<string>('');
+  const [shareOnline, setShareOnline] = useState<boolean>(true);
   const [isFetchingMeta, setIsFetchingMeta] = useState<boolean>(false);
+  const [isUploadingFiles, setIsUploadingFiles] = useState<boolean>(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [addSuccess, setAddSuccess] = useState<string | null>(null);
   const [audioPlaybackError, setAudioPlaybackError] = useState<string | null>(null);
@@ -248,8 +274,10 @@ export const MusicPlayer: React.FC<Props> = ({
 
   // Load custom local audio from IndexedDB if stored
   useEffect(() => {
+    let hasPerIdLocal = false;
     playlist.forEach((track) => {
       if (track.type === 'audio' && (!track.src || track.src.startsWith('blob:'))) {
+        hasPerIdLocal = true;
         loadCustomAudio(track.id).then((res) => {
           if (res) {
             const url = URL.createObjectURL(res.blob);
@@ -259,46 +287,127 @@ export const MusicPlayer: React.FC<Props> = ({
       }
     });
 
-    loadCustomAudio().then((res) => {
-      if (res) {
-        const url = URL.createObjectURL(res.blob);
-        const exists = musicStore.getState().playlist.some((t) => t.id === 'stored_offline_audio');
-        if (!exists) {
-          addCustomTrack(
-            {
-              id: 'stored_offline_audio',
-              title: res.name || 'ไฟล์เพลงของฉัน (ออฟไลน์)',
-              artist: 'ไฟล์ในเครื่อง',
-              type: 'audio',
-              src: url,
-              duration: 240,
-              isLocalFile: true,
-              category: 'custom'
-            },
-            { syncOnline: false, autoPlay: false }
-          );
-        } else {
-          musicStore.updateTrackSrc('stored_offline_audio', url);
+    // Legacy single-slot compatibility
+    if (!hasPerIdLocal) {
+      loadCustomAudio().then((res) => {
+        if (res) {
+          const url = URL.createObjectURL(res.blob);
+          const exists = musicStore.getState().playlist.some((t) => t.id === 'stored_offline_audio');
+          if (!exists) {
+            addCustomTrack(
+              {
+                id: 'stored_offline_audio',
+                title: res.name || 'ไฟล์เพลงของฉัน (ออฟไลน์)',
+                artist: 'ไฟล์ในเครื่อง',
+                type: 'audio',
+                src: url,
+                duration: 240,
+                isLocalFile: true,
+                category: 'custom'
+              },
+              { syncOnline: false, autoPlay: false }
+            );
+          } else {
+            musicStore.updateTrackSrc('stored_offline_audio', url);
+          }
         }
-      }
-    });
+      });
+    }
   }, []);
 
-  // Auto-fetch YouTube title & artist via oEmbed when pasting a YouTube URL
+  // Load Audius ad-free trending tracks when Queue/Search modal is open
   useEffect(() => {
-    const ytId = MusicStoreService.extractYouTubeId(inputUrl);
-    if (!ytId || inputTitle.trim().length > 0) return;
+    if (!isOpenModal || activeTab !== 'queue') return;
+    if (searchQuery.trim().length > 0) return;
+
     let cancelled = false;
-    setIsFetchingMeta(true);
-    MusicStoreService.fetchYouTubeMetadata(ytId).then((meta) => {
-      if (cancelled) return;
-      setIsFetchingMeta(false);
-      if (meta?.title && !inputTitle.trim()) setInputTitle(meta.title);
-      if (meta?.artist && !inputArtist.trim()) setInputArtist(meta.artist);
-    });
+    setIsLoadingAudius(true);
+    setAudiusError(null);
+    getTrendingAudiusTracks(audiusGenre, 10)
+      .then((tracks) => {
+        if (cancelled) return;
+        setAudiusTrending(tracks);
+        if (tracks.length === 0) {
+          setAudiusError('ไม่สามารถโหลดรายการเพลงจาก Audius ได้ในขณะนี้');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAudiusError('ไม่สามารถเชื่อมต่อ Audius ได้ในขณะนี้');
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingAudius(false);
+      });
+
     return () => {
       cancelled = true;
     };
+  }, [isOpenModal, activeTab, audiusGenre, searchQuery]);
+
+  // Debounced live Audius ad-free search as user types
+  useEffect(() => {
+    if (!isOpenModal || activeTab !== 'queue') return;
+    const q = searchQuery.trim();
+    if (q.length < 2 || /^https?:\/\//i.test(q) || MusicStoreService.extractYouTubeId(q)) {
+      setAudiusSearchResults([]);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingAudius(true);
+    setAudiusError(null);
+    const timer = setTimeout(() => {
+      searchAudiusTracks(q, 12)
+        .then((tracks) => {
+          if (cancelled) return;
+          setAudiusSearchResults(tracks);
+        })
+        .catch(() => {
+          if (!cancelled) setAudiusSearchResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setIsLoadingAudius(false);
+        });
+    }, 420);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpenModal, activeTab, searchQuery]);
+
+  // Auto-fetch YouTube or Audius metadata when pasting a link in Add URL form
+  useEffect(() => {
+    const trimmed = inputUrl.trim();
+    if (!trimmed || inputTitle.trim().length > 0) return;
+
+    const ytId = MusicStoreService.extractYouTubeId(trimmed);
+    if (ytId) {
+      let cancelled = false;
+      setIsFetchingMeta(true);
+      MusicStoreService.fetchYouTubeMetadata(ytId).then((meta) => {
+        if (cancelled) return;
+        setIsFetchingMeta(false);
+        if (meta?.title && !inputTitle.trim()) setInputTitle(meta.title);
+        if (meta?.artist && !inputArtist.trim()) setInputArtist(meta.artist);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (isAudiusUrl(trimmed)) {
+      let cancelled = false;
+      setIsFetchingMeta(true);
+      resolveAudiusUrl(trimmed).then((track) => {
+        if (cancelled) return;
+        setIsFetchingMeta(false);
+        if (track?.title && !inputTitle.trim()) setInputTitle(track.title);
+        if (track?.artist && !inputArtist.trim()) setInputArtist(track.artist);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
   }, [inputUrl]);
 
   const sendListeningHandshake = () => {
@@ -558,12 +667,25 @@ export const MusicPlayer: React.FC<Props> = ({
     () => (normalizedQuery.length >= 11 ? MusicStoreService.extractYouTubeId(searchQuery) : null),
     [searchQuery, normalizedQuery]
   );
+  const detectedSearchAudiusUrl = useMemo(
+    () => (!detectedSearchYtId && isAudiusUrl(searchQuery) ? searchQuery.trim() : null),
+    [searchQuery, detectedSearchYtId]
+  );
+  const detectedSearchDirectUrl = useMemo(
+    () =>
+      !detectedSearchYtId && !detectedSearchAudiusUrl && /^https?:\/\/.+\..+/i.test(searchQuery.trim())
+        ? searchQuery.trim()
+        : null,
+    [searchQuery, detectedSearchYtId, detectedSearchAudiusUrl]
+  );
 
   const filteredPlaylist = useMemo(() => {
     return playlist
       .map((track, idx) => ({ track, idx }))
       .filter(({ track }) => {
-        if (selectedCategory !== 'all') {
+        if (selectedCategory === 'adfree') {
+          if (!isAdFreeTrack(track)) return false;
+        } else if (selectedCategory !== 'all') {
           const cat = track.category || (track.isCustom ? 'custom' : 'thai');
           if (cat !== selectedCategory) return false;
         }
@@ -577,6 +699,7 @@ export const MusicPlayer: React.FC<Props> = ({
   }, [playlist, selectedCategory, normalizedQuery]);
 
   const discoverMatches = useMemo(() => {
+    if (selectedCategory === 'adfree') return [];
     const existingSrcs = new Set(playlist.map((t) => t.src));
     const existingIds = new Set(playlist.map((t) => t.id));
     return DISCOVER_CATALOG.filter((item) => {
@@ -591,6 +714,7 @@ export const MusicPlayer: React.FC<Props> = ({
   }, [playlist, selectedCategory, normalizedQuery]);
 
   const discoverSuggestions = useMemo(() => {
+    if (selectedCategory === 'adfree') return [];
     if (normalizedQuery) return discoverMatches;
     const existingSrcs = new Set(playlist.map((t) => t.src));
     return DISCOVER_CATALOG.filter(
@@ -613,7 +737,32 @@ export const MusicPlayer: React.FC<Props> = ({
     }, 3200);
   };
 
-  // Add custom track via URL
+  const handlePlayAudiusTrack = (track: AudiusTrack, queueOnly = false) => {
+    soundManager.playClick();
+    const added = addCustomTrack(
+      {
+        id: `audius_${track.id}`,
+        title: track.title,
+        artist: track.artist,
+        type: 'audio',
+        src: track.streamUrl,
+        duration: track.duration || 180,
+        category: 'audius',
+        coverUrl: track.coverUrl || undefined,
+        bestPartSec: Math.round((track.duration || 180) * 0.28)
+      },
+      { syncOnline: true, addedBy: currentUserName, autoPlay: !queueOnly }
+    );
+    setAudioPlaybackError(null);
+    if (queueOnly) {
+      addToUpNext(added.id);
+      showToast('success', `เพิ่ม "${added.title}" (ไม่มีโฆษณา) เข้าคิวถัดไปแล้ว`);
+    } else {
+      showToast('success', `กำลังเล่น "${added.title}" (Audius ไม่มีโฆษณา)`);
+    }
+  };
+
+  // Add custom track via ANY URL (YouTube, Audius, or Direct Audio Stream)
   const handleAddTrack = async (e: React.FormEvent) => {
     e.preventDefault();
     setAddError(null);
@@ -621,7 +770,7 @@ export const MusicPlayer: React.FC<Props> = ({
 
     const trimmedUrl = inputUrl.trim();
     if (!trimmedUrl) {
-      setAddError('กรุณาระบุลิงก์ YouTube หรือลิงก์ไฟล์เสียง');
+      setAddError('กรุณาวางลิงก์เพลง (YouTube, Audius หรือลิงก์ไฟล์เสียง https://)');
       return;
     }
 
@@ -646,37 +795,74 @@ export const MusicPlayer: React.FC<Props> = ({
           duration: 240,
           category: 'custom'
         },
-        { syncOnline: true, addedBy: currentUserName, autoPlay: true }
+        { syncOnline: shareOnline, addedBy: currentUserName, autoPlay: true }
       );
       setInputUrl('');
       setInputTitle('');
       setInputArtist('');
       setAddSuccess(`เพิ่มและเริ่มเล่น "${added.title}" แล้ว`);
+      setTimeout(() => setAddSuccess(null), 3500);
+      return;
+    }
+
+    if (isAudiusUrl(trimmedUrl)) {
+      setIsFetchingMeta(true);
+      const resolved = await resolveAudiusUrl(trimmedUrl);
+      setIsFetchingMeta(false);
+      if (!resolved) {
+        setAddError('ไม่สามารถดึงข้อมูลเพลงจากลิงก์ Audius นี้ได้ กรุณาตรวจสอบลิงก์เพลง');
+        return;
+      }
+      const added = addCustomTrack(
+        {
+          id: `audius_${resolved.id}`,
+          title: inputTitle.trim() || resolved.title,
+          artist: inputArtist.trim() || resolved.artist,
+          type: 'audio',
+          src: resolved.streamUrl,
+          duration: resolved.duration || 180,
+          category: 'audius',
+          coverUrl: resolved.coverUrl || undefined
+        },
+        { syncOnline: shareOnline, addedBy: currentUserName, autoPlay: true }
+      );
+      setInputUrl('');
+      setInputTitle('');
+      setInputArtist('');
+      setAddSuccess(`เพิ่มเพลงไม่มีโฆษณา "${added.title}" จาก Audius แล้ว`);
       setTimeout(() => setAddSuccess(null), 3500);
       return;
     }
 
     if (/^https?:\/\//i.test(trimmedUrl)) {
+      const guessedName = (() => {
+        try {
+          const p = new URL(trimmedUrl).pathname.split('/').pop() || '';
+          return decodeURIComponent(p).replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+        } catch {
+          return '';
+        }
+      })();
       const added = addCustomTrack(
         {
-          title: inputTitle.trim() || 'สตรีมเพลงออนไลน์',
-          artist: inputArtist.trim() || 'Audio URL',
+          title: inputTitle.trim() || guessedName || 'สตรีมเพลงออนไลน์',
+          artist: inputArtist.trim() || 'สตรีมเสียงตรง',
           type: 'audio',
           src: trimmedUrl,
           duration: 240,
           category: 'custom'
         },
-        { syncOnline: true, addedBy: currentUserName, autoPlay: true }
+        { syncOnline: shareOnline, addedBy: currentUserName, autoPlay: true }
       );
       setInputUrl('');
       setInputTitle('');
       setInputArtist('');
-      setAddSuccess(`เพิ่มและเริ่มเล่น "${added.title}" แล้ว`);
+      setAddSuccess(`เพิ่มและเริ่มเล่น "${added.title}" (ไม่มีโฆษณา) แล้ว`);
       setTimeout(() => setAddSuccess(null), 3500);
       return;
     }
 
-    setAddError('ไม่พบรหัสวิดีโอ YouTube หรือลิงก์เสียง https:// ที่ถูกต้อง');
+    setAddError('ไม่พบรหัสวิดีโอ YouTube, ลิงก์ Audius หรือลิงก์ไฟล์เสียง https:// ที่ถูกต้อง');
   };
 
   const handleQuickAddYoutubeFromSearch = async (ytId: string) => {
@@ -700,6 +886,44 @@ export const MusicPlayer: React.FC<Props> = ({
     showToast('success', `เพิ่มและเริ่มเล่น "${added.title}" แล้ว`);
   };
 
+  const handleQuickAddAudiusUrlFromSearch = async (url: string) => {
+    soundManager.playClick();
+    setIsFetchingMeta(true);
+    const resolved = await resolveAudiusUrl(url);
+    setIsFetchingMeta(false);
+    if (!resolved) {
+      showToast('error', 'ไม่สามารถดึงเพลงจากลิงก์ Audius นี้ได้');
+      return;
+    }
+    handlePlayAudiusTrack(resolved, false);
+    setSearchQuery('');
+    setActiveTab('now');
+  };
+
+  const handleQuickAddDirectUrlFromSearch = (url: string) => {
+    soundManager.playClick();
+    let title = 'เพลงจากลิงก์เสียงตรง';
+    try {
+      const seg = new URL(url).pathname.split('/').pop() || '';
+      const cleaned = decodeURIComponent(seg).replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+      if (cleaned) title = cleaned.slice(0, 120);
+    } catch {}
+    const added = addCustomTrack(
+      {
+        title,
+        artist: 'สตรีมเสียงตรง',
+        type: 'audio',
+        src: url,
+        duration: 240,
+        category: 'custom'
+      },
+      { syncOnline: true, addedBy: currentUserName, autoPlay: true }
+    );
+    setSearchQuery('');
+    setActiveTab('now');
+    showToast('success', `เพิ่มและเล่น "${added.title}" (ไม่มีโฆษณา) แล้ว`);
+  };
+
   const handleAddCatalogTrack = (item: PlaylistItem) => {
     soundManager.playClick();
     addCustomTrack(
@@ -719,34 +943,71 @@ export const MusicPlayer: React.FC<Props> = ({
     showToast('success', `เพิ่มเพลง "${item.title}" ลงเพลย์ลิสต์แล้ว`);
   };
 
+  const detectAudioFileDuration = (blobUrl: string): Promise<number> => {
+    return new Promise((resolve) => {
+      const tmp = new Audio();
+      const timeout = setTimeout(() => resolve(240), 3000);
+      tmp.preload = 'metadata';
+      tmp.onloadedmetadata = () => {
+        clearTimeout(timeout);
+        const dur = Number.isFinite(tmp.duration) && tmp.duration > 0 ? Math.round(tmp.duration) : 240;
+        resolve(dur);
+      };
+      tmp.onerror = () => {
+        clearTimeout(timeout);
+        resolve(240);
+      };
+      tmp.src = blobUrl;
+    });
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files: File[] = e.target.files ? Array.from(e.target.files) : [];
+    if (files.length === 0) return;
+
+    setAddError(null);
+    setAddSuccess(null);
+    setIsUploadingFiles(true);
 
     try {
-      const trackId = `local_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-      await saveCustomAudio(file, file.name, trackId);
-      await saveCustomAudio(file, file.name);
+      let addedCount = 0;
+      let firstTitle = '';
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const trackId = `local_${Date.now()}_${i}_${Math.random().toString(36).substring(2, 6)}`;
+        await saveCustomAudio(file, file.name, trackId);
 
-      const url = URL.createObjectURL(file);
-      const added = addCustomTrack(
-        {
-          id: trackId,
-          title: file.name.replace(/\.[^/.]+$/, ''),
-          artist: 'ไฟล์ในเครื่อง (ออฟไลน์)',
-          type: 'audio',
-          src: url,
-          duration: 240,
-          isLocalFile: true,
-          category: 'custom'
-        },
-        { syncOnline: false, addedBy: currentUserName, autoPlay: true }
-      );
+        const url = URL.createObjectURL(file);
+        const realDuration = await detectAudioFileDuration(url);
+        const added = addCustomTrack(
+          {
+            id: trackId,
+            title: file.name.replace(/\.[^/.]+$/, ''),
+            artist: 'ไฟล์ในเครื่อง (ไม่มีโฆษณา)',
+            type: 'audio',
+            src: url,
+            duration: realDuration,
+            isLocalFile: true,
+            category: 'custom'
+          },
+          { syncOnline: false, addedBy: currentUserName, autoPlay: i === 0 }
+        );
+        if (i === 0) firstTitle = added.title;
+        addedCount++;
+      }
+
       setAudioPlaybackError(null);
-      setAddSuccess(`อัปโหลดและเล่น "${added.title}" เรียบร้อยแล้ว`);
-      setTimeout(() => setAddSuccess(null), 3500);
+      setAddSuccess(
+        addedCount === 1
+          ? `อัปโหลดและเล่น "${firstTitle}" (ไม่มีโฆษณา) เรียบร้อยแล้ว`
+          : `อัปโหลด ${addedCount} เพลงลงเครื่องเรียบร้อยแล้ว และเริ่มเล่น "${firstTitle}"`
+      );
+      setTimeout(() => setAddSuccess(null), 4000);
     } catch {
       setAddError('เกิดข้อผิดพลาดในการบันทึกไฟล์เสียงลงในเครื่อง');
+    } finally {
+      setIsUploadingFiles(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -1293,12 +1554,8 @@ export const MusicPlayer: React.FC<Props> = ({
                       {currentTrack.artist}
                     </p>
                     <div className="flex items-center justify-center gap-2 text-[11px] text-zinc-400 pt-0.5">
-                      <span>
-                        {currentTrack.type === 'youtube'
-                          ? 'YouTube Audio · 256 kbps'
-                          : currentTrack.isLocalFile
-                          ? 'Local Audio · Lossless'
-                          : 'Audio Stream'}
+                      <span className={isAdFreeTrack(currentTrack) ? 'text-emerald-300 font-semibold' : ''}>
+                        {getTrackSourceLabel(currentTrack)}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>
@@ -1499,7 +1756,7 @@ export const MusicPlayer: React.FC<Props> = ({
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="ค้นหาชื่อเพลง ศิลปิน หรือวางลิงก์ YouTube..."
+                        placeholder="ค้นหาเพลงฟรีไม่มีโฆษณา, ชื่อศิลปิน หรือวางลิงก์เพลง..."
                         className="w-full min-h-[44px] pl-10 pr-10 rounded-2xl bg-white/10 border border-white/15 text-sm text-white placeholder:text-zinc-400 focus:border-rose-400 focus:bg-white/12 focus:outline-hidden"
                       />
                       {searchQuery && (
@@ -1528,7 +1785,9 @@ export const MusicPlayer: React.FC<Props> = ({
                             }}
                             className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition cursor-pointer ${
                               active
-                                ? 'bg-rose-500 text-white'
+                                ? cat.id === 'adfree'
+                                  ? 'bg-emerald-500 text-zinc-950'
+                                  : 'bg-rose-500 text-white'
                                 : 'bg-white/8 text-zinc-300 hover:bg-white/15 hover:text-white'
                             }`}
                           >
@@ -1539,7 +1798,7 @@ export const MusicPlayer: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  {/* Direct YouTube URL detected right inside the search box */}
+                  {/* Smart URL Auto-Detection: YouTube, Audius, or Direct Audio Stream */}
                   {detectedSearchYtId && (
                     <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/35 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -1564,6 +1823,59 @@ export const MusicPlayer: React.FC<Props> = ({
                         ) : (
                           <Play className="h-3.5 w-3.5 fill-white" />
                         )}
+                        <span>เพิ่มและเล่น</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {detectedSearchAudiusUrl && (
+                    <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Radio className="h-5 w-5 text-emerald-400 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">
+                            พบลิงก์เพลง Audius (ไม่มีโฆษณา)
+                          </div>
+                          <div className="text-[11px] text-zinc-300">
+                            กดเพื่อดึงสตรีมเสียงตรงและเล่นเต็มเพลง
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isFetchingMeta}
+                        onClick={() => handleQuickAddAudiusUrlFromSearch(detectedSearchAudiusUrl)}
+                        className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-zinc-950 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
+                      >
+                        {isFetchingMeta ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Play className="h-3.5 w-3.5 fill-zinc-950" />
+                        )}
+                        <span>เล่นทันที</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {detectedSearchDirectUrl && (
+                    <div className="p-3.5 rounded-2xl bg-sky-500/15 border border-sky-500/35 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Link2 className="h-5 w-5 text-sky-400 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">
+                            พบลิงก์ไฟล์เสียงออนไลน์ (ไม่มีโฆษณา)
+                          </div>
+                          <div className="text-[11px] text-zinc-300 truncate">
+                            {detectedSearchDirectUrl}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickAddDirectUrlFromSearch(detectedSearchDirectUrl)}
+                        className="px-3 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-zinc-950 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-zinc-950" />
                         <span>เพิ่มและเล่น</span>
                       </button>
                     </div>
@@ -1701,6 +2013,12 @@ export const MusicPlayer: React.FC<Props> = ({
                                     <span className="font-mono text-[10px] tabular-nums shrink-0">
                                       {formatTime(track.duration || 240)}
                                     </span>
+                                    {isAdFreeTrack(track) && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span className="text-emerald-300 shrink-0">ไม่มีโฆษณา</span>
+                                      </>
+                                    )}
                                     {track.isShared && (
                                       <>
                                         <span aria-hidden="true">·</span>
@@ -1772,6 +2090,156 @@ export const MusicPlayer: React.FC<Props> = ({
                     )}
                   </div>
 
+                  {/* LIVE AUDIUS AD-FREE STREAMING SECTION */}
+                  <div className="space-y-2.5 pt-2 border-t border-white/10">
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Radio className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                        <span className="text-xs font-bold text-white truncate">
+                          {normalizedQuery
+                            ? `ค้นหาเพลงไม่มีโฆษณาบน Audius`
+                            : 'ฟังฟรีเต็มเพลง ไม่มีโฆษณา (Audius)'}
+                        </span>
+                      </div>
+                      {isLoadingAudius && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400 shrink-0" />
+                      )}
+                    </div>
+
+                    {!normalizedQuery && (
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                        {AUDIUS_GENRE_CHIPS.map((chip) => {
+                          const active = audiusGenre === chip.id;
+                          return (
+                            <button
+                              key={chip.id}
+                              type="button"
+                              onClick={() => {
+                                soundManager.playClick();
+                                setAudiusGenre(chip.id);
+                              }}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                                active
+                                  ? 'bg-emerald-500 text-zinc-950'
+                                  : 'bg-white/8 text-zinc-300 hover:bg-white/15 hover:text-white'
+                              }`}
+                            >
+                              {chip.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {(() => {
+                      const activeAudiusList = normalizedQuery ? audiusSearchResults : audiusTrending;
+                      if (isLoadingAudius && activeAudiusList.length === 0) {
+                        return (
+                          <div className="py-5 text-center text-xs text-zinc-400 flex items-center justify-center gap-2">
+                            <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
+                            <span>กำลังโหลดเพลงไม่มีโฆษณาจาก Audius...</span>
+                          </div>
+                        );
+                      }
+
+                      if (activeAudiusList.length === 0) {
+                        return (
+                          <div className="py-4 px-3 rounded-2xl bg-white/5 border border-white/10 text-center text-xs text-zinc-400">
+                            {audiusError ||
+                              (normalizedQuery
+                                ? `ไม่พบเพลง "${searchQuery.trim()}" บน Audius ลองค้นด้วยชื่อภาษาอังกฤษหรือวางลิงก์เพลงได้เลย`
+                                : 'ยังไม่มีรายการเพลงจาก Audius ในขณะนี้')}
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div className="space-y-1.5">
+                          {activeAudiusList.map((track) => (
+                            <div
+                              key={`audius_${track.id}`}
+                              className="p-2.5 rounded-2xl bg-white/5 border border-white/10 hover:bg-white/10 flex items-center justify-between gap-2.5 transition"
+                            >
+                              <div className="flex items-center gap-3 min-w-0 flex-1">
+                                <TrackArtwork
+                                  track={{
+                                    id: `audius_${track.id}`,
+                                    title: track.title,
+                                    artist: track.artist,
+                                    type: 'audio',
+                                    src: track.streamUrl,
+                                    coverUrl: track.coverUrl || undefined
+                                  }}
+                                  sizeClass="h-10 w-10"
+                                  roundedClass="rounded-xl"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-bold text-xs text-white truncate">
+                                    {track.title}
+                                  </div>
+                                  <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 truncate mt-0.5">
+                                    <span className="truncate">{track.artist}</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-mono text-[10px] tabular-nums shrink-0">
+                                      {formatTime(track.duration)}
+                                    </span>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="text-emerald-300 shrink-0">ไม่มีโฆษณา</span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handlePlayAudiusTrack(track, true)}
+                                  title="เพิ่มเข้าคิวถัดไป"
+                                  className="h-9 w-9 rounded-xl bg-white/8 hover:bg-white/15 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer transition"
+                                >
+                                  <ListPlus className="h-4 w-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handlePlayAudiusTrack(track, false)}
+                                  className="min-h-[36px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-zinc-950 text-xs font-black flex items-center gap-1 shrink-0 cursor-pointer transition"
+                                >
+                                  <Play className="h-3.5 w-3.5 fill-zinc-950" />
+                                  <span>เล่นเลย</span>
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Quick shortcut to Video-to-Audio Converter */}
+                  <div className="p-3.5 rounded-2xl bg-white/6 border border-white/10 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Film className="h-5 w-5 text-emerald-400 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          มีเสียงเพลงในคลิปวิดีโอ?
+                        </div>
+                        <div className="text-[11px] text-zinc-400">
+                          แปลงคลิป MP4/MOV เป็นเพลงและตัดท่อนได้ทันที ไม่มีโฆษณา
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundManager.playClick();
+                        setAddSubMode('convert');
+                        setActiveTab('add');
+                      }}
+                      className="px-3 py-2 rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition"
+                    >
+                      แปลงคลิป
+                    </button>
+                  </div>
+
                   {/* Searchable Discovery Catalog Section */}
                   {discoverSuggestions.length > 0 && (
                     <div className="space-y-2 pt-2 border-t border-white/10">
@@ -1779,7 +2247,7 @@ export const MusicPlayer: React.FC<Props> = ({
                         <span className="text-xs font-bold text-zinc-300">
                           {normalizedQuery
                             ? `พบในคลังเพลงเพิ่มเติม (${discoverSuggestions.length})`
-                            : 'ค้นพบเพลงเพิ่มเติม (แตะเพื่อเพิ่มเข้าเพลย์ลิสต์)'}
+                            : 'เพลงแนะนำเพิ่มเติม (YouTube)'}
                         </span>
                       </div>
 
@@ -1815,7 +2283,7 @@ export const MusicPlayer: React.FC<Props> = ({
                   )}
 
                   {/* Helpful YouTube Search Link when query is typed */}
-                  {normalizedQuery && !detectedSearchYtId && (
+                  {normalizedQuery && !detectedSearchYtId && !detectedSearchAudiusUrl && !detectedSearchDirectUrl && (
                     <div className="p-3.5 rounded-2xl bg-white/6 border border-white/10 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white truncate">
@@ -1889,114 +2357,244 @@ export const MusicPlayer: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* TAB 4: ADD CUSTOM SONG (YOUTUBE / AUDIO URL / LOCAL FILE) */}
+              {/* TAB 4: ADD ANY SONG (VIDEO-TO-AUDIO CONVERTER / ANY URL / MULTI-FILE UPLOAD) */}
               {activeTab === 'add' && (
                 <div className="space-y-4 py-1">
-                  <div className="p-3.5 rounded-2xl bg-white/6 border border-white/10 space-y-1">
-                    <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                      <Youtube className="h-4 w-4 text-rose-500 shrink-0" />
-                      <span>เพิ่มเพลงจาก YouTube / YouTube Music หรือไฟล์ในเครื่อง</span>
-                    </div>
-                    <p className="text-[11px] text-zinc-400 leading-relaxed">
-                      วางลิงก์เพลง YouTube แล้วระบบจะดึงชื่อเพลงและศิลปินให้อัตโนมัติ พร้อมซิงก์เข้าเพลย์ลิสต์ออนไลน์
-                    </p>
+                  {/* 3-Way Studio Switcher */}
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-white/8 border border-white/10">
+                    {(
+                      [
+                        { id: 'convert', label: 'แปลงคลิปเป็นเพลง', icon: Film },
+                        { id: 'url', label: 'วางลิงก์เพลง', icon: Link2 },
+                        { id: 'upload', label: 'อัปโหลดไฟล์', icon: Upload }
+                      ] as const
+                    ).map((mode) => {
+                      const Icon = mode.icon;
+                      const active = addSubMode === mode.id;
+                      return (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          onClick={() => {
+                            soundManager.playClick();
+                            setAddSubMode(mode.id);
+                            setAddError(null);
+                            setAddSuccess(null);
+                          }}
+                          className={`min-h-[40px] px-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
+                            active
+                              ? mode.id === 'convert'
+                                ? 'bg-emerald-500 text-zinc-950 shadow-sm'
+                                : 'bg-white text-zinc-950 shadow-sm'
+                              : 'text-zinc-300 hover:text-white hover:bg-white/8'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{mode.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
 
-                  <form onSubmit={handleAddTrack} className="space-y-3">
-                    <div>
-                      <label className="block text-xs font-bold text-zinc-300 mb-1.5">
-                        ลิงก์ YouTube หรือ URL ไฟล์เสียง:
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="https://youtu.be/... หรือ https://music.youtube.com/watch?v=..."
-                        value={inputUrl}
-                        onChange={(e) => {
-                          setInputUrl(e.target.value);
-                          setAddError(null);
-                        }}
-                        className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white/8 border border-white/15 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:border-rose-400 focus:outline-hidden"
-                      />
-                      {isFetchingMeta && (
-                        <p className="mt-1 text-[11px] text-zinc-400 flex items-center gap-1.5">
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                          <span>กำลังดึงชื่อเพลงจาก YouTube...</span>
+                  {/* SUB-MODE 1: VIDEO-TO-AUDIO CONVERTER STUDIO */}
+                  {addSubMode === 'convert' && (
+                    <VideoToAudioConverter
+                      onTrackAdded={(converted) => {
+                        addCustomTrack(
+                          {
+                            id: converted.id,
+                            title: converted.title,
+                            artist: converted.artist,
+                            type: 'audio',
+                            src: converted.src,
+                            duration: converted.duration,
+                            isLocalFile: true,
+                            category: 'custom'
+                          },
+                          { syncOnline: false, addedBy: currentUserName, autoPlay: true }
+                        );
+                        setAudioPlaybackError(null);
+                        showToast('success', `แปลงและเริ่มเล่น "${converted.title}" (ไม่มีโฆษณา) แล้ว`);
+                      }}
+                    />
+                  )}
+
+                  {/* SUB-MODE 2: ANY LINK (YOUTUBE / AUDIUS / DIRECT AUDIO URL) */}
+                  {addSubMode === 'url' && (
+                    <div className="space-y-3.5">
+                      <div className="p-3.5 rounded-2xl bg-white/6 border border-white/10 space-y-1">
+                        <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                          <Link2 className="h-4 w-4 text-rose-400 shrink-0" />
+                          <span>วางลิงก์เพลงใดก็ได้ (Audius, ลิงก์ไฟล์เสียง หรือ YouTube)</span>
+                        </div>
+                        <p className="text-[11px] text-zinc-400 leading-relaxed">
+                          รองรับลิงก์ Audius (ไม่มีโฆษณา), ลิงก์ไฟล์เสียงตรง (.mp3 / .m4a / .wav / .ogg) และลิงก์ YouTube / YouTube Music พร้อมดึงชื่อเพลงให้อัตโนมัติ
                         </p>
+                      </div>
+
+                      <form onSubmit={handleAddTrack} className="space-y-3">
+                        <div>
+                          <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+                            ลิงก์เพลง:
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="https://audius.co/... หรือ https://...mp3 หรือ https://youtu.be/..."
+                            value={inputUrl}
+                            onChange={(e) => {
+                              setInputUrl(e.target.value);
+                              setAddError(null);
+                            }}
+                            className="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white/8 border border-white/15 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:border-rose-400 focus:outline-hidden"
+                          />
+                          {isFetchingMeta && (
+                            <p className="mt-1 text-[11px] text-zinc-400 flex items-center gap-1.5">
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                              <span>กำลังดึงชื่อเพลงและศิลปินอัตโนมัติ...</span>
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+                              ชื่อเพลง (เติมให้อัตโนมัติ):
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="ชื่อเพลง"
+                              value={inputTitle}
+                              onChange={(e) => setInputTitle(e.target.value)}
+                              className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/8 border border-white/15 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:border-rose-400 focus:outline-hidden"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+                              ศิลปิน:
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="ชื่อศิลปิน"
+                              value={inputArtist}
+                              onChange={(e) => setInputArtist(e.target.value)}
+                              className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/8 border border-white/15 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:border-rose-400 focus:outline-hidden"
+                            />
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setShareOnline((v) => !v)}
+                          className={`w-full min-h-[42px] px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 cursor-pointer transition ${
+                            shareOnline
+                              ? 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+                              : 'bg-white/6 border-white/10 text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <Globe className="h-4 w-4 shrink-0" />
+                            <span>
+                              {shareOnline
+                                ? 'แชร์เข้าเพลย์ลิสต์ออนไลน์ให้ทุกคนฟังด้วย'
+                                : 'เก็บไว้ฟังเฉพาะในเครื่องนี้เท่านั้น'}
+                            </span>
+                          </span>
+                          <span className="text-[11px] font-black shrink-0">
+                            {shareOnline ? 'เปิดอยู่' : 'ส่วนตัว'}
+                          </span>
+                        </button>
+
+                        {addError && (
+                          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs font-bold text-rose-200 flex items-center gap-2">
+                            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+                            <span>{addError}</span>
+                          </div>
+                        )}
+
+                        {addSuccess && (
+                          <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs font-bold text-emerald-200 flex items-center gap-2">
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                            <span>{addSuccess}</span>
+                          </div>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={isFetchingMeta}
+                          className="w-full min-h-[44px] py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-600 disabled:opacity-50 font-bold text-xs sm:text-sm text-white transition active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2 shadow-lg"
+                        >
+                          {isFetchingMeta ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Plus className="h-4 w-4" />
+                          )}
+                          <span>เพิ่มและเล่นเพลงนี้ทันที</span>
+                        </button>
+                      </form>
+                    </div>
+                  )}
+
+                  {/* SUB-MODE 3: MULTI-FILE LOCAL AUDIO UPLOAD */}
+                  {addSubMode === 'upload' && (
+                    <div className="space-y-3.5">
+                      <div className="p-3.5 rounded-2xl bg-white/6 border border-white/10 space-y-1">
+                        <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                          <Upload className="h-4 w-4 text-rose-400 shrink-0" />
+                          <span>นำเข้าไฟล์เพลงจากเครื่อง (ไม่มีโฆษณา · เล่นออฟไลน์ได้)</span>
+                        </div>
+                        <p className="text-[11px] text-zinc-400 leading-relaxed">
+                          เลือกได้ทีละหลายเพลงพร้อมกัน รองรับ MP3, M4A, WAV, OGG, FLAC และ AAC บันทึกไว้ในเครื่องให้ฟังซ้ำได้ตลอด
+                        </p>
+                      </div>
+
+                      <input
+                        type="file"
+                        ref={fileInputRef}
+                        accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac"
+                        multiple
+                        onChange={handleFileUpload}
+                        className="hidden"
+                      />
+
+                      <button
+                        type="button"
+                        disabled={isUploadingFiles}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="w-full min-h-[124px] p-5 rounded-2xl border border-dashed border-white/25 bg-white/5 hover:bg-white/10 hover:border-rose-400/60 transition flex flex-col items-center justify-center gap-2 text-center cursor-pointer disabled:opacity-50"
+                      >
+                        <div className="h-11 w-11 rounded-2xl bg-rose-500/20 border border-rose-400/30 flex items-center justify-center text-rose-300">
+                          {isUploadingFiles ? (
+                            <Loader2 className="h-5 w-5 animate-spin" />
+                          ) : (
+                            <Upload className="h-5 w-5" />
+                          )}
+                        </div>
+                        <div className="text-xs sm:text-sm font-bold text-white">
+                          {isUploadingFiles
+                            ? 'กำลังบันทึกไฟล์เพลงลงเครื่อง...'
+                            : 'แตะเพื่อเลือกไฟล์เพลงจากเครื่อง (เลือกหลายไฟล์ได้)'}
+                        </div>
+                        <div className="text-[11px] text-zinc-400">
+                          MP3 · M4A · WAV · OGG · FLAC · AAC
+                        </div>
+                      </button>
+
+                      {addError && (
+                        <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs font-bold text-rose-200 flex items-center gap-2">
+                          <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+                          <span>{addError}</span>
+                        </div>
+                      )}
+
+                      {addSuccess && (
+                        <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs font-bold text-emerald-200 flex items-center gap-2">
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                          <span>{addSuccess}</span>
+                        </div>
                       )}
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="block text-xs font-bold text-zinc-300 mb-1.5">
-                          ชื่อเพลง (เติมให้อัตโนมัติ):
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="ชื่อเพลง"
-                          value={inputTitle}
-                          onChange={(e) => setInputTitle(e.target.value)}
-                          className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/8 border border-white/15 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:border-rose-400 focus:outline-hidden"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-zinc-300 mb-1.5">
-                          ศิลปิน:
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="ชื่อศิลปิน"
-                          value={inputArtist}
-                          onChange={(e) => setInputArtist(e.target.value)}
-                          className="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-white/8 border border-white/15 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:border-rose-400 focus:outline-hidden"
-                        />
-                      </div>
-                    </div>
-
-                    {addError && (
-                      <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs font-bold text-rose-200 flex items-center gap-2">
-                        <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-                        <span>{addError}</span>
-                      </div>
-                    )}
-
-                    {addSuccess && (
-                      <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs font-bold text-emerald-200 flex items-center gap-2">
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                        <span>{addSuccess}</span>
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      className="w-full min-h-[44px] py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-600 font-bold text-xs sm:text-sm text-white transition active:scale-98 cursor-pointer flex items-center justify-center gap-2 shadow-lg"
-                    >
-                      <Plus className="h-4 w-4" />
-                      <span>เพิ่มและเล่นเพลงนี้ทันที</span>
-                    </button>
-                  </form>
-
-                  {/* Local MP3/WAV/M4A Upload */}
-                  <div className="border-t border-white/10 pt-4 space-y-2">
-                    <span className="block text-xs font-bold text-zinc-400 text-center">
-                      หรืออัปโหลดไฟล์เพลงจากเครื่อง (MP3 / WAV / M4A / FLAC)
-                    </span>
-                    <input
-                      type="file"
-                      ref={fileInputRef}
-                      accept="audio/*"
-                      onChange={handleFileUpload}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="w-full min-h-[44px] py-2.5 rounded-2xl bg-white/8 hover:bg-white/15 border border-white/15 text-xs sm:text-sm font-bold text-white flex items-center justify-center gap-2 cursor-pointer transition"
-                    >
-                      <Upload className="h-4 w-4 text-rose-400" />
-                      <span>เลือกไฟล์เสียงจากเครื่อง</span>
-                    </button>
-                  </div>
+                  )}
                 </div>
               )}
             </div>

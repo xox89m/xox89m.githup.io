@@ -26,7 +26,7 @@ export interface LyricLine {
 }
 
 export type RepeatMode = 'off' | 'all' | 'one';
-export type TrackCategory = 'thai' | 'indie' | 'lofi' | 'science' | 'custom';
+export type TrackCategory = 'thai' | 'indie' | 'lofi' | 'science' | 'audius' | 'custom';
 
 export interface PlaylistItem {
   id: string;
@@ -201,6 +201,29 @@ export function getTrackAccentColor(track: Pick<PlaylistItem, 'id' | 'accentColo
     hash = (hash * 31 + track.id.charCodeAt(i)) >>> 0;
   }
   return ACCENT_PALETTE[hash % ACCENT_PALETTE.length];
+}
+
+export function isAdFreeTrack(track: PlaylistItem): boolean {
+  return track.type === 'audio' || track.type === 'synth';
+}
+
+export function getTrackSourceLabel(track: PlaylistItem): string {
+  if (track.type === 'audio') {
+    if (track.category === 'audius' || track.src.includes('audius.co') || track.id.startsWith('audius_')) {
+      return 'Audius · ไม่มีโฆษณา';
+    }
+    if (track.id.startsWith('converted_')) {
+      return 'แปลงจากคลิป · ไม่มีโฆษณา';
+    }
+    if (track.isLocalFile) {
+      return 'ไฟล์ในเครื่อง · ไม่มีโฆษณา';
+    }
+    return 'สตรีมเสียงตรง · ไม่มีโฆษณา';
+  }
+  if (track.type === 'youtube') {
+    return 'YouTube Audio';
+  }
+  return 'เสียงในระบบ';
 }
 
 export const DEFAULT_PLAYLIST: PlaylistItem[] = [
