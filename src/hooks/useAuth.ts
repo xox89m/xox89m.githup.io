@@ -352,6 +352,18 @@ export function useAuth() {
           avatar: cleanAvatar
         })
       });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.status === 404 || !contentType.includes('application/json')) {
+        // Static hosting fallback (e.g., GitHub Pages without Express backend)
+        const localUpdated: UserProfile = {
+          ...user,
+          name: cleanName,
+          avatar: cleanAvatar
+        };
+        setUser(localUpdated);
+        return { ok: true, user: localUpdated };
+      }
+
       const data = await res.json();
       if (!res.ok || !data.user) {
         return {
