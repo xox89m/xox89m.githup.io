@@ -54,6 +54,7 @@ interface Props {
   onUpdateProfile: (name: string, avatar: string) => Promise<AuthActionResult>;
   onDeleteReview?: (reviewId: string) => Promise<{ ok: boolean; error?: string }>;
   initialTab?: 'account' | 'achievements' | 'rating';
+  initialSubTab?: 'login' | 'register';
   onRecordReview?: () => void;
 }
 
@@ -81,6 +82,7 @@ export const AuthModal: React.FC<Props> = ({
   onUpdateProfile,
   onDeleteReview,
   initialTab = 'account',
+  initialSubTab,
   onRecordReview
 }) => {
   // Modal Navigation Tab
@@ -99,7 +101,7 @@ export const AuthModal: React.FC<Props> = ({
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
   // Password & Email Account Auth States
-  const [authSubTab, setAuthSubTab] = useState<'login' | 'register'>('register');
+  const [authSubTab, setAuthSubTab] = useState<'login' | 'register'>(initialSubTab || 'register');
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [regUsername, setRegUsername] = useState('');
@@ -110,10 +112,8 @@ export const AuthModal: React.FC<Props> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [authMessage, setAuthMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
-  // Dedicated Admin Login States
-  const [showAdminPanel, setShowAdminPanel] = useState(false);
-  const [adminUserInput, setAdminUserInput] = useState('');
-  const [adminPassInput, setAdminPassInput] = useState('');
+  // Quick re-verify password state when returning to unified Admin account (XOX89m) after page reload
+  const [adminReverifyPass, setAdminReverifyPass] = useState('');
   const [showAdminPass, setShowAdminPass] = useState(false);
   const [isAdminSubmitting, setIsAdminSubmitting] = useState(false);
   const [adminMessage, setAdminMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
@@ -162,14 +162,18 @@ export const AuthModal: React.FC<Props> = ({
   useEffect(() => {
     if (isOpen) {
       setModalTab(initialTab);
+      if (initialSubTab) {
+        setAuthSubTab(initialSubTab);
+      }
       setAuthMessage(null);
       setProfileStatus(null);
       setPwdChangeMessage(null);
+      setAdminMessage(null);
       setShowChangePassword(false);
       const isDefaultGuest = user.name.startsWith('นักทดลองเคมี_') || user.name.startsWith('นักเคมี #');
       setRegUsername(isDefaultGuest ? '' : user.name);
     }
-  }, [isOpen, initialTab]);
+  }, [isOpen, initialTab, initialSubTab]);
 
   // Sync user profile changes
   useEffect(() => {
@@ -303,7 +307,9 @@ export const AuthModal: React.FC<Props> = ({
       setLoginPassword('');
       setAuthMessage({
         type: 'success',
-        text: `ยินดีต้อนรับกลับ, ${res.user.name}! กู้คืนคะแนน ${res.user.totalPoints.toLocaleString()} แต้มเรียบร้อยแล้ว`
+        text: res.isAdmin
+          ? `เข้าสู่ระบบบัญชีแอดมิน (${res.user.name}) สำเร็จ! สามารถดูวิเคราะห์ทุกคน ลบรีวิว และลบเพลงได้แล้ว`
+          : `ยินดีต้อนรับกลับ, ${res.user.name}! กู้คืนคะแนน ${res.user.totalPoints.toLocaleString()} แต้มเรียบร้อยแล้ว`
       });
     } else {
       setAuthMessage({ type: 'error', text: res.error || 'อีเมล/ชื่อผู้ใช้ หรือรหัสผ่านไม่ถูกต้อง' });
@@ -328,27 +334,27 @@ export const AuthModal: React.FC<Props> = ({
     }
   };
 
-  const handleAdminLoginSubmit = async (e: React.FormEvent) => {
+  const handleAdminReverifySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!onLoginAdmin) return;
     setAdminMessage(null);
-    if (!adminUserInput.trim() || !adminPassInput) {
-      setAdminMessage({ type: 'error', text: 'กรุณากรอกชื่อผู้ใช้และรหัสผ่านแอดมิน' });
+    if (!adminReverifyPass) {
+      setAdminMessage({ type: 'error', text: 'กรุณากรอกรหัสผ่านของบัญชี XOX89m' });
       return;
     }
     setIsAdminSubmitting(true);
-    const res = await onLoginAdmin(adminUserInput.trim(), adminPassInput);
+    const res = await onLoginAdmin('XOX89m', adminReverifyPass);
     setIsAdminSubmitting(false);
     if (res.ok) {
       soundManager.playVictory();
-      setAdminPassInput('');
+      setAdminReverifyPass('');
       setAdminMessage({
         type: 'success',
-        text: 'เข้าสู่ระบบแอดมินสำเร็จ สามารถดูวิเคราะห์ผู้เรียนทุกคนและลบรีวิวได้แล้ว'
+        text: 'ยืนยันสิทธิ์บัญชีแอดมินเรียบร้อยแล้ว'
       });
     } else {
       soundManager.playWrong();
-      setAdminMessage({ type: 'error', text: res.error || 'ชื่อผู้ใช้หรือรหัสผ่านแอดมินไม่ถูกต้อง' });
+      setAdminMessage({ type: 'error', text: res.error || 'รหัสผ่านไม่ถูกต้อง' });
     }
   };
 
@@ -462,7 +468,11 @@ export const AuthModal: React.FC<Props> = ({
                 <h2 className="text-base sm:text-lg font-black tracking-tight">
                   {modalTab === 'account' ? 'บัญชีผู้เล่น & ล็อคอิน' : modalTab === 'achievements' ? 'เหรียญตราความสำเร็จ' : 'ให้คะแนนและรีวิวเกม'}
                 </h2>
-                {user.hasPassword ? (
+                {isAdmin ? (
+                  <span className="bg-slate-950 text-amber-300 text-[9px] font-black px-2 py-0.5 rounded-md flex items-center gap-1">
+                    <Shield className="h-2.5 w-2.5" /> แอดมิน
+                  </span>
+                ) : user.hasPassword ? (
                   <span className="bg-emerald-700 text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full flex items-center gap-0.5">
                     <ShieldCheck className="h-2.5 w-2.5" /> มีรหัสผ่าน
                   </span>
@@ -473,7 +483,9 @@ export const AuthModal: React.FC<Props> = ({
                 )}
               </div>
               <p className="text-xs text-amber-950 font-bold">
-                {user.hasPassword
+                {isAdmin
+                  ? `บัญชีแอดมิน: ${user.name} · ดูวิเคราะห์ทุกคน ลบรีวิว และลบเพลงได้`
+                  : user.hasPassword
                   ? `ชื่อผู้ใช้: ${user.name} · ล็อคอินกลับรหัสเดิมได้ทุกเมื่อ`
                   : 'ตั้งรหัสผ่านเพื่อบันทึกคะแนนและชื่อเฉพาะไม่ซ้ำใคร'}
               </p>
@@ -879,17 +891,17 @@ export const AuthModal: React.FC<Props> = ({
                   ) : (
                     <form onSubmit={handleLoginSubmit} className="space-y-2.5">
                       <p className="text-[11px] text-blue-900 dark:text-slate-300 leading-relaxed font-medium">
-                        เคยตั้งชื่อและรหัสผ่านไว้แล้ว? กรอกข้อมูลเดิมเพื่อเข้าสู่ระบบและกู้คืนคะแนนสะสม เลเวล และเหรียญทั้งหมดทันที
+                        เข้าสู่ระบบด้วยอีเมล ชื่อผู้ใช้เดิม หรือบัญชีแอดมิน เพื่อกู้คืนคะแนนสะสม เลเวล และสิทธิ์การใช้งานทั้งหมดได้ทันที
                       </p>
 
                       <div>
                         <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                          อีเมล หรือ ชื่อผู้ใช้เดิมของคุณ:
+                          อีเมล หรือ ชื่อผู้ใช้:
                         </label>
                         <input
                           type="text"
                           required
-                          placeholder="กรอกอีเมล หรือ ชื่อผู้ใช้ที่เคยสมัครไว้"
+                          placeholder="กรอกอีเมล หรือ ชื่อผู้ใช้ของคุณ"
                           value={loginUsername}
                           onChange={(e) => {
                             setLoginUsername(e.target.value);
@@ -970,18 +982,20 @@ export const AuthModal: React.FC<Props> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundManager.playClick();
-                          setShowChangePassword(prev => !prev);
-                          setPwdChangeMessage(null);
-                        }}
-                        className="py-1 px-2.5 rounded-lg border border-emerald-400 dark:border-emerald-700 bg-white dark:bg-zinc-800 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold hover:bg-emerald-100 dark:hover:bg-zinc-700 flex items-center gap-1 cursor-pointer transition"
-                      >
-                        <KeyRound className="h-3 w-3" />
-                        <span>เปลี่ยนรหัส</span>
-                      </button>
+                      {user.id !== 'admin_xox89m' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundManager.playClick();
+                            setShowChangePassword(prev => !prev);
+                            setPwdChangeMessage(null);
+                          }}
+                          className="py-1 px-2.5 rounded-lg border border-emerald-400 dark:border-emerald-700 bg-white dark:bg-zinc-800 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold hover:bg-emerald-100 dark:hover:bg-zinc-700 flex items-center gap-1 cursor-pointer transition"
+                        >
+                          <KeyRound className="h-3 w-3" />
+                          <span>เปลี่ยนรหัส</span>
+                        </button>
+                      )}
                       {onLogout && (
                         <button
                           type="button"
@@ -1008,11 +1022,62 @@ export const AuthModal: React.FC<Props> = ({
                     </div>
                   )}
 
-                  <div className="text-[11px] text-emerald-800 dark:text-emerald-300/90 leading-relaxed">
-                    คะแนนสะสม {user.totalPoints.toLocaleString()} แต้มและเหรียญรางวัลของคุณผูกกับบัญชีนี้แล้ว ใช้ชื่อ <strong>{user.name}</strong> พร้อมรหัสผ่านเพื่อเข้าสู่ระบบเดิมได้ทุกครั้ง
-                  </div>
+                  {isAdmin ? (
+                    <div className="rounded-xl bg-amber-100/90 dark:bg-amber-950/40 border border-amber-400 dark:border-amber-700 p-2.5 text-[11px] font-bold text-amber-950 dark:text-amber-200 flex items-start gap-2">
+                      <Shield className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <span>
+                        บัญชีแอดมิน ({user.name}) เปิดใช้งานเต็มรูปแบบ: ดูวิเคราะห์ผู้เรียนทุกคน · ลบรีวิว · ลบเพลงออกจากเพลย์ลิสต์ได้ทันที
+                      </span>
+                    </div>
+                  ) : user.id === 'admin_xox89m' && onLoginAdmin ? (
+                    <form onSubmit={handleAdminReverifySubmit} className="pt-2 border-t border-emerald-200 dark:border-zinc-800 space-y-2">
+                      <p className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                        เพื่อความปลอดภัยหลังรีเฟรชหน้า กรุณากรอกรหัสผ่านของบัญชี XOX89m เพื่อเปิดสิทธิ์แอดมินอีกครั้ง:
+                      </p>
+                      <div className="flex gap-2">
+                        <div className="relative flex-1">
+                          <input
+                            type={showAdminPass ? 'text' : 'password'}
+                            required
+                            autoComplete="off"
+                            placeholder="กรอกรหัสผ่านบัญชี XOX89m"
+                            value={adminReverifyPass}
+                            onChange={(e) => {
+                              setAdminReverifyPass(e.target.value);
+                              setAdminMessage(null);
+                            }}
+                            className="w-full rounded-xl border-2 border-amber-400 dark:border-amber-700 bg-white dark:bg-zinc-800 px-3 py-1.5 pr-9 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-amber-500 focus:outline-hidden"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowAdminPass((prev) => !prev)}
+                            className="absolute right-2.5 top-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                            aria-label={showAdminPass ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                          >
+                            {showAdminPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={isAdminSubmitting}
+                          className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-black text-xs cursor-pointer shrink-0"
+                        >
+                          {isAdminSubmitting ? 'ตรวจสอบ...' : 'ยืนยัน'}
+                        </button>
+                      </div>
+                      {adminMessage && (
+                        <div className={`text-[11px] font-bold ${adminMessage.type === 'error' ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
+                          {adminMessage.text}
+                        </div>
+                      )}
+                    </form>
+                  ) : (
+                    <div className="text-[11px] text-emerald-800 dark:text-emerald-300/90 leading-relaxed">
+                      คะแนนสะสม {user.totalPoints.toLocaleString()} แต้มและเหรียญรางวัลของคุณผูกกับบัญชีนี้แล้ว ใช้ชื่อ <strong>{user.name}</strong> พร้อมรหัสผ่านเพื่อเข้าสู่ระบบเดิมได้ทุกครั้ง
+                    </div>
+                  )}
 
-                  {showChangePassword && (
+                  {showChangePassword && user.id !== 'admin_xox89m' && (
                     <form onSubmit={handleChangePasswordSubmit} className="pt-2 border-t border-emerald-200 dark:border-zinc-800 space-y-2">
                       <div>
                         <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
@@ -1085,124 +1150,6 @@ export const AuthModal: React.FC<Props> = ({
                 </div>
               )}
 
-              {/* Dedicated Admin Login / Admin Mode Panel */}
-              {onLoginAdmin && (
-                <div className={`rounded-2xl border-2 p-3.5 space-y-2.5 ${
-                  isAdmin
-                    ? 'border-amber-500 bg-amber-50/90 dark:bg-amber-950/30'
-                    : 'border-slate-300 dark:border-zinc-800 bg-white dark:bg-zinc-950'
-                }`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-black text-slate-900 dark:text-white">
-                      <Shield className={`h-4 w-4 shrink-0 ${isAdmin ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500'}`} />
-                      <span>{isAdmin ? 'โหมดแอดมินเปิดใช้งานอยู่' : 'สำหรับผู้ดูแลระบบ (แอดมิน)'}</span>
-                    </div>
-                    {isAdmin ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundManager.playClick();
-                          onLogoutAdmin?.();
-                          setAdminMessage(null);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-rose-100 dark:bg-rose-950/70 hover:bg-rose-200 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-black cursor-pointer transition"
-                      >
-                        ออกจากโหมดแอดมิน
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundManager.playClick();
-                          setShowAdminPanel((prev) => !prev);
-                          setAdminMessage(null);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer transition"
-                      >
-                        {showAdminPanel ? 'ซ่อนฟอร์ม' : 'เข้าสู่ระบบแอดมิน'}
-                      </button>
-                    )}
-                  </div>
-
-                  {isAdmin ? (
-                    <p className="text-[11px] font-bold text-amber-900 dark:text-amber-200 leading-relaxed">
-                      สิทธิ์แอดมินใช้งานได้แล้ว: สามารถดูหน้าวิเคราะห์ผลการเรียนของผู้เล่นทุกคน และลบรีวิวในหน้ารีวิวได้ทันที
-                    </p>
-                  ) : showAdminPanel ? (
-                    <form onSubmit={handleAdminLoginSubmit} className="space-y-2 pt-1 border-t border-slate-200 dark:border-zinc-800">
-                      <div>
-                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">
-                          ชื่อผู้ใช้แอดมิน:
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          autoComplete="off"
-                          placeholder="กรอกชื่อแอดมิน"
-                          value={adminUserInput}
-                          onChange={(e) => {
-                            setAdminUserInput(e.target.value);
-                            setAdminMessage(null);
-                          }}
-                          className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-amber-500 focus:outline-hidden"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">
-                          รหัสผ่านแอดมิน:
-                        </label>
-                        <div className="relative">
-                          <input
-                            type={showAdminPass ? 'text' : 'password'}
-                            required
-                            autoComplete="off"
-                            placeholder="กรอกรหัสผ่านแอดมิน"
-                            value={adminPassInput}
-                            onChange={(e) => {
-                              setAdminPassInput(e.target.value);
-                              setAdminMessage(null);
-                            }}
-                            className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 pr-9 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-amber-500 focus:outline-hidden"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowAdminPass((prev) => !prev)}
-                            className="absolute right-2.5 top-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                            aria-label={showAdminPass ? 'ซ่อนรหัสผ่านแอดมิน' : 'แสดงรหัสผ่านแอดมิน'}
-                          >
-                            {showAdminPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                          </button>
-                        </div>
-                      </div>
-
-                      {adminMessage && (
-                        <div className={`flex items-center gap-1.5 text-xs font-bold p-2 rounded-xl border ${
-                          adminMessage.type === 'error'
-                            ? 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800'
-                            : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800'
-                        }`}>
-                          {adminMessage.type === 'error' ? (
-                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                          ) : (
-                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                          )}
-                          <span>{adminMessage.text}</span>
-                        </div>
-                      )}
-
-                      <button
-                        type="submit"
-                        disabled={isAdminSubmitting}
-                        className="w-full py-2 px-3 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-black rounded-xl text-xs transition cursor-pointer flex items-center justify-center gap-1.5"
-                      >
-                        <Shield className="h-3.5 w-3.5" />
-                        <span>{isAdminSubmitting ? 'กำลังตรวจสอบ...' : 'ยืนยันเข้าสู่ระบบแอดมิน'}</span>
-                      </button>
-                    </form>
-                  ) : null}
-                </div>
-              )}
-
               {/* Edit Profile Form */}
               <div className="space-y-3 rounded-2xl border-2 border-slate-900 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900 p-4 shadow-[2px_2px_0px_#1e293b] dark:shadow-[2px_2px_0px_#27272a]">
                 <div className="flex items-center justify-between text-xs font-black text-slate-800 dark:text-slate-100">
@@ -1222,12 +1169,13 @@ export const AuthModal: React.FC<Props> = ({
                   <input
                     type="text"
                     value={nameInput}
+                    disabled={user.id === 'admin_xox89m'}
                     onChange={(e) => {
                       setNameInput(e.target.value);
                       setProfileStatus(null);
                     }}
                     maxLength={24}
-                    className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100 focus:border-blue-600 dark:focus:border-cyan-400 focus:outline-hidden"
+                    className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 disabled:opacity-60 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100 focus:border-blue-600 dark:focus:border-cyan-400 focus:outline-hidden"
                   />
                 </div>
 

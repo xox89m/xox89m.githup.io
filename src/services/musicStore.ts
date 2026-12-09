@@ -1,13 +1,32 @@
 /**
- * Real-time Music Store & Audio Engine
- * Supports curated playlists, YouTube IFrame Player integration, direct audio links,
- * user-added custom songs, auto-next, seekbar, and global real-time synchronization.
+ * BitChord-Inspired Real-Time Music Store & Audio Engine
+ * Features:
+ * - Curated playlists + searchable discovery catalog
+ * - Real-time Firebase Firestore sync for shared tracks & admin deletions
+ * - Shuffle, Repeat (Off / All / One), Crossfade (0s / 3s / 6s), Up Next queue
+ * - BitChord "Best Part" chorus jump timestamps & ambient artwork colors
+ * - YouTube IFrame Player, direct audio URLs, and offline IndexedDB local files
  */
+
+import {
+  collection,
+  doc,
+  limit,
+  onSnapshot,
+  query,
+  setDoc,
+  writeBatch
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { sanitizeDocId } from './onlineAuthService';
 
 export interface LyricLine {
   time: number;
   text: string;
 }
+
+export type RepeatMode = 'off' | 'all' | 'one';
+export type TrackCategory = 'thai' | 'indie' | 'lofi' | 'science' | 'custom';
 
 export interface PlaylistItem {
   id: string;
@@ -16,8 +35,15 @@ export interface PlaylistItem {
   type: 'youtube' | 'audio' | 'synth';
   src: string; // YouTube Video ID or Audio URL
   lyrics?: LyricLine[];
-  duration?: number; // estimated or reported duration in seconds
+  duration?: number;
   isCustom?: boolean;
+  isShared?: boolean;
+  isLocalFile?: boolean;
+  addedBy?: string;
+  category?: TrackCategory;
+  coverUrl?: string;
+  accentColor?: string;
+  bestPartSec?: number;
 }
 
 export const LYRICS_STARLOST: LyricLine[] = [
@@ -147,15 +173,48 @@ export const LYRICS_HALLEY_COMET: LyricLine[] = [
   { time: 215.0, text: 'ตราบจนฟ้าดินสลาย...' }
 ];
 
+const ACCENT_PALETTE = [
+  '#e11d48',
+  '#7c3aed',
+  '#0284c7',
+  '#d97706',
+  '#059669',
+  '#db2777',
+  '#4f46e5',
+  '#0d9488'
+];
+
+export function getTrackCoverUrl(track: Pick<PlaylistItem, 'type' | 'src' | 'coverUrl'>): string | null {
+  if (track.coverUrl && track.coverUrl.startsWith('https://')) {
+    return track.coverUrl;
+  }
+  if (track.type === 'youtube' && /^[a-zA-Z0-9_-]{11}$/.test(track.src)) {
+    return `https://i.ytimg.com/vi/${track.src}/hqdefault.jpg`;
+  }
+  return null;
+}
+
+export function getTrackAccentColor(track: Pick<PlaylistItem, 'id' | 'accentColor'>): string {
+  if (track.accentColor) return track.accentColor;
+  let hash = 0;
+  for (let i = 0; i < track.id.length; i++) {
+    hash = (hash * 31 + track.id.charCodeAt(i)) >>> 0;
+  }
+  return ACCENT_PALETTE[hash % ACCENT_PALETTE.length];
+}
+
 export const DEFAULT_PLAYLIST: PlaylistItem[] = [
   {
     id: 'halley_comet_fellow',
-    title: 'ดาวหางฮัลเลย์ (Halley\'s Comet)',
+    title: "ดาวหางฮัลเลย์ (Halley's Comet)",
     artist: 'fellow fellow',
     type: 'youtube',
     src: 'WtcKJtwMD2E',
     duration: 254,
-    lyrics: LYRICS_HALLEY_COMET
+    lyrics: LYRICS_HALLEY_COMET,
+    category: 'thai',
+    accentColor: '#4f46e5',
+    bestPartSec: 65
   },
   {
     id: 'ping_nont_tanont',
@@ -163,7 +222,10 @@ export const DEFAULT_PLAYLIST: PlaylistItem[] = [
     artist: 'NONT TANONT',
     type: 'youtube',
     src: '-tCPuOIeSHo',
-    duration: 260
+    duration: 260,
+    category: 'thai',
+    accentColor: '#d97706',
+    bestPartSec: 72
   },
   {
     id: 'fade_jeff_satur',
@@ -171,7 +233,10 @@ export const DEFAULT_PLAYLIST: PlaylistItem[] = [
     artist: 'Jeff Satur',
     type: 'youtube',
     src: '6f5sozKp0R0',
-    duration: 236
+    duration: 236,
+    category: 'thai',
+    accentColor: '#e11d48',
+    bestPartSec: 62
   },
   {
     id: 'lofi_chill_space_study',
@@ -179,7 +244,10 @@ export const DEFAULT_PLAYLIST: PlaylistItem[] = [
     artist: 'Lofi Science Lab',
     type: 'youtube',
     src: 'jfKfPfyJRdk',
-    duration: 1800
+    duration: 1800,
+    category: 'lofi',
+    accentColor: '#0284c7',
+    bestPartSec: 120
   },
   {
     id: 'guncharlie_perfect_goodbye',
@@ -188,7 +256,10 @@ export const DEFAULT_PLAYLIST: PlaylistItem[] = [
     type: 'youtube',
     src: 'Jdzs-qcURQE',
     duration: 242,
-    lyrics: LYRICS_PERFECT_GOODBYE
+    lyrics: LYRICS_PERFECT_GOODBYE,
+    category: 'indie',
+    accentColor: '#db2777',
+    bestPartSec: 64
   },
   {
     id: 'purpeech_photograph',
@@ -197,7 +268,10 @@ export const DEFAULT_PLAYLIST: PlaylistItem[] = [
     type: 'youtube',
     src: 'p_ZH_oqoz7k',
     duration: 287,
-    lyrics: LYRICS_PHOTOGRAPH_PURPEECH
+    lyrics: LYRICS_PHOTOGRAPH_PURPEECH,
+    category: 'indie',
+    accentColor: '#7c3aed',
+    bestPartSec: 71
   },
   {
     id: 'starlost_purpeech',
@@ -206,7 +280,10 @@ export const DEFAULT_PLAYLIST: PlaylistItem[] = [
     type: 'youtube',
     src: 'AyfZesBO4Vk',
     duration: 388,
-    lyrics: LYRICS_STARLOST
+    lyrics: LYRICS_STARLOST,
+    category: 'indie',
+    accentColor: '#6366f1',
+    bestPartSec: 46.5
   },
   {
     id: 'periodic_table_song',
@@ -214,7 +291,10 @@ export const DEFAULT_PLAYLIST: PlaylistItem[] = [
     artist: 'AsapSCIENCE (ซับไทย)',
     type: 'youtube',
     src: 'rz4Dd1I_fX0',
-    duration: 180
+    duration: 180,
+    category: 'science',
+    accentColor: '#059669',
+    bestPartSec: 45
   },
   {
     id: 'midnight_synthwave_beats',
@@ -222,7 +302,148 @@ export const DEFAULT_PLAYLIST: PlaylistItem[] = [
     artist: 'Cyber Chem Ambient',
     type: 'youtube',
     src: '4xDzrJKXOOY',
-    duration: 2400
+    duration: 2400,
+    category: 'lofi',
+    accentColor: '#0d9488',
+    bestPartSec: 180
+  }
+];
+
+/**
+ * Curated Searchable Discovery Catalog for instant in-app search & 1-tap add
+ */
+export const DISCOVER_CATALOG: PlaylistItem[] = [
+  {
+    id: 'cat_rain_three_man_down',
+    title: 'ฝนตกไหม',
+    artist: 'Three Man Down',
+    type: 'youtube',
+    src: 'l3a1l2m62vE',
+    duration: 263,
+    category: 'thai',
+    accentColor: '#2563eb',
+    bestPartSec: 68
+  },
+  {
+    id: 'cat_fuen_three_man_down',
+    title: 'ฝันถึงแฟนเก่า',
+    artist: 'Three Man Down',
+    type: 'youtube',
+    src: 'nU6vP607f0E',
+    duration: 256,
+    category: 'thai',
+    accentColor: '#7c3aed',
+    bestPartSec: 64
+  },
+  {
+    id: 'cat_paper_planes_badboy',
+    title: 'ทรงอย่างแบด (Bad Boy)',
+    artist: 'Paper Planes',
+    type: 'youtube',
+    src: 'Z08J1g04F30',
+    duration: 235,
+    category: 'thai',
+    accentColor: '#dc2626',
+    bestPartSec: 52
+  },
+  {
+    id: 'cat_nont_melt',
+    title: 'โต๊ะริม (Melt)',
+    artist: 'NONT TANONT',
+    type: 'youtube',
+    src: 'm4w8fJ4pX2c',
+    duration: 245,
+    category: 'thai',
+    accentColor: '#ea580c',
+    bestPartSec: 58
+  },
+  {
+    id: 'cat_bowkylion_draw_play',
+    title: 'วาดไว้ (recall)',
+    artist: 'BOWKYLION',
+    type: 'youtube',
+    src: 'Q8k7c1F5l1Y',
+    duration: 274,
+    category: 'thai',
+    accentColor: '#be185d',
+    bestPartSec: 70
+  },
+  {
+    id: 'cat_tilly_birds_same_page',
+    title: 'คิด(แต่ไม่)ถึง (Same Page?)',
+    artist: 'Tilly Birds',
+    type: 'youtube',
+    src: 'dJ9uVVNWClk',
+    duration: 272,
+    category: 'indie',
+    accentColor: '#0284c7',
+    bestPartSec: 65
+  },
+  {
+    id: 'cat_ink_waruntorn_delete',
+    title: 'ลบไม่ได้ช่วยให้ลืม (Erase)',
+    artist: 'INK WARUNTORN',
+    type: 'youtube',
+    src: 'rY5X0f1mQ2E',
+    duration: 244,
+    category: 'thai',
+    accentColor: '#db2777',
+    bestPartSec: 60
+  },
+  {
+    id: 'cat_polycat_alright',
+    title: 'พบกันใหม่ (So Long)',
+    artist: 'POLYCAT',
+    type: 'youtube',
+    src: 'oW4z8E3zK4c',
+    duration: 275,
+    category: 'indie',
+    accentColor: '#4f46e5',
+    bestPartSec: 74
+  },
+  {
+    id: 'cat_safeplanet_khamtob',
+    title: 'คำตอบ (Answer)',
+    artist: 'Safeplanet',
+    type: 'youtube',
+    src: 'h6F2N7B5m1A',
+    duration: 248,
+    category: 'indie',
+    accentColor: '#0d9488',
+    bestPartSec: 60
+  },
+  {
+    id: 'cat_ghibli_piano_study',
+    title: 'Studio Ghibli Relaxing Piano (อ่านหนังสือสบายๆ)',
+    artist: 'Relaxing Piano Collection',
+    type: 'youtube',
+    src: 'HGl75kurxok',
+    duration: 3600,
+    category: 'lofi',
+    accentColor: '#059669',
+    bestPartSec: 90
+  },
+  {
+    id: 'cat_rain_lofi_sleep',
+    title: 'Rainy Night Lofi Hip Hop (โฟกัสท่องสูตร)',
+    artist: 'Lofi Study Room',
+    type: 'youtube',
+    src: 'lTRiuFIWV54',
+    duration: 3600,
+    category: 'lofi',
+    accentColor: '#1d4ed8',
+    bestPartSec: 120
+  },
+  {
+    id: 'cat_chemistry_rap_song',
+    title: 'The Elements Song (เพลงจำชื่อธาตุ)',
+    artist: 'Science Music',
+    type: 'youtube',
+    src: 'zGM-wSKFBpo',
+    duration: 140,
+    category: 'science',
+    accentColor: '#16a34a',
+    bestPartSec: 30
   }
 ];
 
@@ -235,79 +456,240 @@ export interface MusicState {
   volume: number;
   isMuted: boolean;
   seekTarget: number | null;
+  isShuffle: boolean;
+  repeatMode: RepeatMode;
+  crossfadeSec: 0 | 3 | 6;
+  upNextIds: string[];
 }
 
 const STORAGE_CUSTOM_TRACKS = 'chem_custom_playlist_v2';
 const STORAGE_CURRENT_TRACK_ID = 'chem_music_current_id';
+const STORAGE_LOCAL_DELETED = 'chem_music_deleted_local_v1';
+const MUSIC_TRACKS_COLLECTION = 'music_tracks';
+const MUSIC_DELETED_COLLECTION = 'music_deleted';
+const ADMIN_VERIFICATIONS_COLLECTION = 'admin_verifications';
 
 class MusicStoreService {
+  private defaultTracks: PlaylistItem[] = [...DEFAULT_PLAYLIST];
+  private sharedTracks: PlaylistItem[] = [];
+  private localTracks: PlaylistItem[] = [];
+  private deletedIds: Set<string> = new Set();
+  private firestoreInitialized = false;
+
   private state: MusicState = {
     playlist: [...DEFAULT_PLAYLIST],
     currentTrackIndex: 0,
     isPlaying: false,
     currentTime: 0,
-    duration: 242,
+    duration: 254,
     volume: 0.7,
     isMuted: false,
-    seekTarget: null
+    seekTarget: null,
+    isShuffle: false,
+    repeatMode: 'all',
+    crossfadeSec: 0,
+    upNextIds: []
   };
 
   private listeners: Set<() => void> = new Set();
 
   constructor() {
     this.loadPersistedData();
+    this.initFirestoreSync();
+  }
+
+  private rebuildPlaylist(preserveCurrentTrack = true) {
+    const prevCurrentId = preserveCurrentTrack
+      ? this.state.playlist[this.state.currentTrackIndex]?.id
+      : undefined;
+
+    const seen = new Set<string>();
+    const combined: PlaylistItem[] = [];
+
+    const pushUnique = (item: PlaylistItem) => {
+      if (this.deletedIds.has(item.id) || seen.has(item.id)) return;
+      seen.add(item.id);
+      combined.push(item);
+    };
+
+    this.defaultTracks.forEach(pushUnique);
+    this.sharedTracks.forEach(pushUnique);
+    this.localTracks.forEach(pushUnique);
+
+    this.state.playlist = combined;
+    this.state.upNextIds = this.state.upNextIds.filter((id) => seen.has(id));
+
+    if (combined.length === 0) {
+      this.state.currentTrackIndex = 0;
+      this.state.isPlaying = false;
+      this.state.currentTime = 0;
+      this.state.duration = 0;
+      this.notify();
+      return;
+    }
+
+    if (prevCurrentId) {
+      const idx = combined.findIndex((t) => t.id === prevCurrentId);
+      if (idx !== -1) {
+        this.state.currentTrackIndex = idx;
+      } else {
+        this.state.currentTrackIndex = Math.min(this.state.currentTrackIndex, combined.length - 1);
+        this.state.currentTime = 0;
+        this.state.duration = combined[this.state.currentTrackIndex]?.duration || 240;
+      }
+    } else if (this.state.currentTrackIndex >= combined.length) {
+      this.state.currentTrackIndex = 0;
+    }
+
+    this.notify();
   }
 
   private loadPersistedData() {
     if (typeof window === 'undefined') return;
 
     try {
+      const localDelStr = localStorage.getItem(STORAGE_LOCAL_DELETED);
+      if (localDelStr) {
+        const parsed = JSON.parse(localDelStr);
+        if (Array.isArray(parsed)) {
+          parsed.forEach((id) => {
+            if (typeof id === 'string') this.deletedIds.add(id);
+          });
+        }
+      }
+
       const customStr = localStorage.getItem(STORAGE_CUSTOM_TRACKS);
       if (customStr) {
         const customTracks: PlaylistItem[] = JSON.parse(customStr);
         if (Array.isArray(customTracks)) {
-          // Filter out any Chemistry lofi tracks and stale/expired blob URLs that can't be played after refresh
-          const defaultIds = new Set(DEFAULT_PLAYLIST.map(d => d.id));
-          const filteredCustom = customTracks
-            .filter(t => !defaultIds.has(t.id) && t.id !== 'lofi_chemistry_beats' && !t.title.toLowerCase().includes('chemistry lofi'))
-            .map(t => {
-              // If it's a blob url from previous session, keep the track definition but mark src empty so it can be restored from IndexedDB
+          const defaultIds = new Set(DEFAULT_PLAYLIST.map((d) => d.id));
+          this.localTracks = customTracks
+            .filter(
+              (t) =>
+                !defaultIds.has(t.id) &&
+                t.id !== 'lofi_chemistry_beats' &&
+                !t.title.toLowerCase().includes('chemistry lofi')
+            )
+            .map((t) => {
               if (t.src && t.src.startsWith('blob:')) {
-                return { ...t, src: '' };
+                return { ...t, src: '', isLocalFile: true, isCustom: true };
               }
-              return t;
+              return { ...t, isCustom: true };
             });
-          this.state.playlist = [...DEFAULT_PLAYLIST, ...filteredCustom];
         }
-      } else {
-        this.state.playlist = [...DEFAULT_PLAYLIST];
       }
+
+      this.rebuildPlaylist(false);
 
       const savedTrackId = localStorage.getItem(STORAGE_CURRENT_TRACK_ID);
       if (savedTrackId && savedTrackId !== 'lofi_chemistry_beats') {
-        const idx = this.state.playlist.findIndex(t => t.id === savedTrackId);
+        const idx = this.state.playlist.findIndex((t) => t.id === savedTrackId);
         if (idx !== -1) {
           this.state.currentTrackIndex = idx;
           this.state.duration = this.state.playlist[idx].duration || 242;
-        } else {
-          this.state.currentTrackIndex = 0;
-          this.state.duration = this.state.playlist[0].duration || 242;
         }
-      } else {
-        this.state.currentTrackIndex = 0;
+      } else if (this.state.playlist[0]) {
         this.state.duration = this.state.playlist[0].duration || 242;
       }
 
       const savedVol = localStorage.getItem('chem_music_volume');
       if (savedVol) {
-        this.state.volume = parseFloat(savedVol);
+        const parsedVol = parseFloat(savedVol);
+        if (Number.isFinite(parsedVol)) this.state.volume = Math.max(0, Math.min(1, parsedVol));
       }
       const savedMute = localStorage.getItem('chem_music_muted');
       if (savedMute) {
         this.state.isMuted = savedMute === 'true';
       }
+      const savedShuffle = localStorage.getItem('chem_music_shuffle');
+      if (savedShuffle) {
+        this.state.isShuffle = savedShuffle === 'true';
+      }
+      const savedRepeat = localStorage.getItem('chem_music_repeat');
+      if (savedRepeat === 'off' || savedRepeat === 'all' || savedRepeat === 'one') {
+        this.state.repeatMode = savedRepeat;
+      }
+      const savedCrossfade = localStorage.getItem('chem_music_crossfade');
+      if (savedCrossfade === '0' || savedCrossfade === '3' || savedCrossfade === '6') {
+        this.state.crossfadeSec = Number(savedCrossfade) as 0 | 3 | 6;
+      }
     } catch (e) {
       console.warn('Failed to load persisted music store:', e);
+    }
+  }
+
+  private initFirestoreSync() {
+    if (typeof window === 'undefined' || this.firestoreInitialized) return;
+    this.firestoreInitialized = true;
+
+    try {
+      const tracksQuery = query(collection(db, MUSIC_TRACKS_COLLECTION), limit(100));
+      onSnapshot(
+        tracksQuery,
+        (snapshot) => {
+          const cloudTracks: PlaylistItem[] = [];
+          snapshot.forEach((docSnap) => {
+            const d = docSnap.data();
+            if (
+              typeof d.id === 'string' &&
+              typeof d.title === 'string' &&
+              typeof d.artist === 'string' &&
+              (d.type === 'youtube' || d.type === 'audio') &&
+              typeof d.src === 'string'
+            ) {
+              cloudTracks.push({
+                id: d.id,
+                title: d.title,
+                artist: d.artist,
+                type: d.type,
+                src: d.src,
+                duration: typeof d.duration === 'number' ? d.duration : 240,
+                addedBy: typeof d.addedBy === 'string' ? d.addedBy : 'ผู้เล่น',
+                category: (d.category as TrackCategory) || 'custom',
+                coverUrl: typeof d.coverUrl === 'string' ? d.coverUrl : undefined,
+                bestPartSec: typeof d.bestPartSec === 'number' ? d.bestPartSec : undefined,
+                isCustom: true,
+                isShared: true
+              });
+            }
+          });
+          cloudTracks.sort((a, b) => a.id.localeCompare(b.id));
+          this.sharedTracks = cloudTracks;
+          // Remove any local duplicates already promoted to Firestore
+          const cloudIds = new Set(cloudTracks.map((t) => t.id));
+          this.localTracks = this.localTracks.filter((t) => !cloudIds.has(t.id) || t.isLocalFile);
+          this.rebuildPlaylist(true);
+        },
+        (err) => {
+          console.warn('music_tracks listener fallback:', err);
+        }
+      );
+
+      const deletedQuery = query(collection(db, MUSIC_DELETED_COLLECTION), limit(100));
+      onSnapshot(
+        deletedQuery,
+        (snapshot) => {
+          const nextDeleted = new Set<string>();
+          snapshot.forEach((docSnap) => {
+            const d = docSnap.data();
+            if (typeof d.trackId === 'string') {
+              nextDeleted.add(d.trackId);
+            } else {
+              nextDeleted.add(docSnap.id);
+            }
+          });
+          this.deletedIds = nextDeleted;
+          try {
+            localStorage.setItem(STORAGE_LOCAL_DELETED, JSON.stringify(Array.from(nextDeleted)));
+          } catch {}
+          this.rebuildPlaylist(true);
+        },
+        (err) => {
+          console.warn('music_deleted listener fallback:', err);
+        }
+      );
+    } catch (err) {
+      console.warn('Firestore music sync initialization skipped:', err);
     }
   }
 
@@ -317,7 +699,7 @@ class MusicStoreService {
   }
 
   private notify() {
-    this.listeners.forEach(fn => fn());
+    this.listeners.forEach((fn) => fn());
   }
 
   public getState(): MusicState {
@@ -325,10 +707,21 @@ class MusicStoreService {
   }
 
   public getCurrentTrack(): PlaylistItem {
-    return this.state.playlist[this.state.currentTrackIndex] || this.state.playlist[0];
+    return (
+      this.state.playlist[this.state.currentTrackIndex] ||
+      this.state.playlist[0] || {
+        id: 'empty_placeholder',
+        title: 'ยังไม่มีเพลงในเพลย์ลิสต์',
+        artist: 'เพิ่มเพลงใหม่ได้เลย',
+        type: 'synth',
+        src: '',
+        duration: 0
+      }
+    );
   }
 
   public setIsPlaying(playing: boolean) {
+    if (this.state.playlist.length === 0) return;
     if (this.state.isPlaying !== playing) {
       this.state.isPlaying = playing;
       this.notify();
@@ -336,6 +729,7 @@ class MusicStoreService {
   }
 
   public togglePlay() {
+    if (this.state.playlist.length === 0) return;
     this.state.isPlaying = !this.state.isPlaying;
     this.notify();
   }
@@ -349,8 +743,9 @@ class MusicStoreService {
   }
 
   public seekTo(seconds: number) {
-    this.state.currentTime = seconds;
-    this.state.seekTarget = seconds;
+    const safeSec = Math.max(0, Math.min(seconds, Math.max(1, this.state.duration)));
+    this.state.currentTime = safeSec;
+    this.state.seekTarget = safeSec;
     this.notify();
   }
 
@@ -358,10 +753,29 @@ class MusicStoreService {
     this.state.seekTarget = null;
   }
 
+  public jumpToBestPart() {
+    const track = this.getCurrentTrack();
+    if (!track || track.id === 'empty_placeholder') return;
+    const dur = this.state.duration || track.duration || 240;
+    const target =
+      typeof track.bestPartSec === 'number' && track.bestPartSec > 0 && track.bestPartSec < dur
+        ? track.bestPartSec
+        : Math.round(dur * 0.28);
+    this.seekTo(target);
+    if (!this.state.isPlaying) {
+      this.state.isPlaying = true;
+      this.notify();
+    }
+  }
+
   public setVolume(vol: number) {
     this.state.volume = Math.max(0, Math.min(1, vol));
+    if (this.state.volume > 0 && this.state.isMuted) {
+      this.state.isMuted = false;
+    }
     try {
       localStorage.setItem('chem_music_volume', this.state.volume.toString());
+      localStorage.setItem('chem_music_muted', this.state.isMuted.toString());
     } catch {}
     this.notify();
   }
@@ -371,6 +785,46 @@ class MusicStoreService {
     try {
       localStorage.setItem('chem_music_muted', this.state.isMuted.toString());
     } catch {}
+    this.notify();
+  }
+
+  public toggleShuffle() {
+    this.state.isShuffle = !this.state.isShuffle;
+    try {
+      localStorage.setItem('chem_music_shuffle', this.state.isShuffle.toString());
+    } catch {}
+    this.notify();
+  }
+
+  public cycleRepeatMode() {
+    const order: RepeatMode[] = ['all', 'one', 'off'];
+    const idx = order.indexOf(this.state.repeatMode);
+    this.state.repeatMode = order[(idx + 1) % order.length];
+    try {
+      localStorage.setItem('chem_music_repeat', this.state.repeatMode);
+    } catch {}
+    this.notify();
+  }
+
+  public cycleCrossfade() {
+    const order: Array<0 | 3 | 6> = [0, 3, 6];
+    const idx = order.indexOf(this.state.crossfadeSec);
+    this.state.crossfadeSec = order[(idx + 1) % order.length];
+    try {
+      localStorage.setItem('chem_music_crossfade', String(this.state.crossfadeSec));
+    } catch {}
+    this.notify();
+  }
+
+  public addToUpNext(trackId: string) {
+    if (!this.state.playlist.some((t) => t.id === trackId)) return;
+    const filtered = this.state.upNextIds.filter((id) => id !== trackId);
+    this.state.upNextIds = [trackId, ...filtered].slice(0, 20);
+    this.notify();
+  }
+
+  public removeFromUpNext(trackId: string) {
+    this.state.upNextIds = this.state.upNextIds.filter((id) => id !== trackId);
     this.notify();
   }
 
@@ -388,104 +842,256 @@ class MusicStoreService {
   }
 
   public selectTrackById(id: string) {
-    const idx = this.state.playlist.findIndex(t => t.id === id);
+    const idx = this.state.playlist.findIndex((t) => t.id === id);
     if (idx !== -1) {
       this.selectTrack(idx);
     }
   }
 
-  public nextTrack() {
-    const nextIdx = (this.state.currentTrackIndex + 1) % this.state.playlist.length;
+  public nextTrack(fromAutoEnd = false) {
+    const total = this.state.playlist.length;
+    if (total === 0) return;
+
+    if (fromAutoEnd && this.state.repeatMode === 'one') {
+      this.seekTo(0);
+      this.state.isPlaying = true;
+      this.notify();
+      return;
+    }
+
+    // Consume Up Next queue first
+    while (this.state.upNextIds.length > 0) {
+      const queuedId = this.state.upNextIds.shift()!;
+      const qIdx = this.state.playlist.findIndex((t) => t.id === queuedId);
+      if (qIdx !== -1) {
+        this.selectTrack(qIdx);
+        return;
+      }
+    }
+
+    if (this.state.isShuffle && total > 1) {
+      let nextIdx = this.state.currentTrackIndex;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const candidate = Math.floor(Math.random() * total);
+        if (candidate !== this.state.currentTrackIndex) {
+          nextIdx = candidate;
+          break;
+        }
+      }
+      this.selectTrack(nextIdx);
+      return;
+    }
+
+    if (fromAutoEnd && this.state.repeatMode === 'off' && this.state.currentTrackIndex >= total - 1) {
+      this.state.isPlaying = false;
+      this.state.currentTime = 0;
+      this.notify();
+      return;
+    }
+
+    const nextIdx = (this.state.currentTrackIndex + 1) % total;
     this.selectTrack(nextIdx);
   }
 
   public prevTrack() {
-    const prevIdx = (this.state.currentTrackIndex - 1 + this.state.playlist.length) % this.state.playlist.length;
+    const total = this.state.playlist.length;
+    if (total === 0) return;
+    if (this.state.currentTime > 4) {
+      this.seekTo(0);
+      return;
+    }
+    const prevIdx = (this.state.currentTrackIndex - 1 + total) % total;
     this.selectTrack(prevIdx);
   }
 
-  public addCustomTrack(track: Omit<PlaylistItem, 'id' | 'isCustom'> & { id?: string }): PlaylistItem {
+  private persistLocalTracks() {
+    try {
+      const toSave = this.localTracks.map((t) =>
+        t.src && t.src.startsWith('blob:') ? { ...t, src: '' } : t
+      );
+      localStorage.setItem(STORAGE_CUSTOM_TRACKS, JSON.stringify(toSave));
+    } catch {}
+  }
+
+  public addCustomTrack(
+    track: Omit<PlaylistItem, 'id' | 'isCustom'> & { id?: string },
+    options?: { syncOnline?: boolean; addedBy?: string; autoPlay?: boolean }
+  ): PlaylistItem {
+    const safeId = sanitizeDocId(
+      track.id || `track_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      `track_${Date.now()}`
+    );
+    const shouldSyncOnline =
+      Boolean(options?.syncOnline) &&
+      (track.type === 'youtube' || (track.type === 'audio' && /^https?:\/\//i.test(track.src)));
+
     const newTrack: PlaylistItem = {
       ...track,
-      id: track.id || `custom_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      isCustom: true
+      id: safeId,
+      title: (track.title || 'เพลงใหม่').trim().slice(0, 140),
+      artist: (track.artist || 'ผู้เล่น').trim().slice(0, 100),
+      isCustom: true,
+      isShared: shouldSyncOnline,
+      isLocalFile: track.isLocalFile || (!shouldSyncOnline && track.type === 'audio'),
+      addedBy: (options?.addedBy || track.addedBy || 'ผู้เล่น').trim().slice(0, 64),
+      category: track.category || 'custom',
+      duration: Math.max(1, Math.min(36000, Math.round(track.duration || 240)))
     };
 
-    // If a track with this ID already exists, replace/update its src and details
-    const existingIdx = this.state.playlist.findIndex(t => t.id === newTrack.id);
-    let nextPlaylist: PlaylistItem[];
+    // Un-delete locally if re-adding a previously deleted ID
+    this.deletedIds.delete(safeId);
 
-    if (existingIdx !== -1) {
-      nextPlaylist = [...this.state.playlist];
-      nextPlaylist[existingIdx] = { ...nextPlaylist[existingIdx], ...newTrack };
-      this.state.playlist = nextPlaylist;
-      this.selectTrack(existingIdx);
-      return nextPlaylist[existingIdx];
+    if (shouldSyncOnline) {
+      const idx = this.sharedTracks.findIndex((t) => t.id === safeId);
+      if (idx !== -1) {
+        this.sharedTracks[idx] = { ...this.sharedTracks[idx], ...newTrack };
+      } else {
+        this.sharedTracks = [...this.sharedTracks, newTrack];
+      }
+      // Write to Firestore for real-time shared sync across devices
+      const payload: Record<string, unknown> = {
+        id: newTrack.id,
+        title: newTrack.title,
+        artist: newTrack.artist,
+        type: newTrack.type,
+        src: newTrack.src,
+        duration: newTrack.duration || 240,
+        addedBy: newTrack.addedBy || 'ผู้เล่น',
+        category: newTrack.category || 'custom',
+        createdAt: Date.now()
+      };
+      if (newTrack.coverUrl && newTrack.coverUrl.startsWith('https://')) {
+        payload.coverUrl = newTrack.coverUrl.slice(0, 300);
+      }
+      if (typeof newTrack.bestPartSec === 'number' && newTrack.bestPartSec >= 0) {
+        payload.bestPartSec = Math.round(newTrack.bestPartSec);
+      }
+      setDoc(doc(db, MUSIC_TRACKS_COLLECTION, newTrack.id), payload).catch((err) => {
+        console.warn('Could not sync track to Firestore (kept locally):', err);
+      });
     } else {
-      nextPlaylist = [...this.state.playlist, newTrack];
-      this.state.playlist = nextPlaylist;
+      const idx = this.localTracks.findIndex((t) => t.id === safeId);
+      if (idx !== -1) {
+        this.localTracks[idx] = { ...this.localTracks[idx], ...newTrack };
+      } else {
+        this.localTracks = [...this.localTracks, newTrack];
+      }
+      this.persistLocalTracks();
     }
 
-    // Persist custom tracks (sanitizing transient blob URLs from localStorage so they don't break on next session)
-    try {
-      const customTracksToSave = nextPlaylist
-        .filter(t => t.isCustom)
-        .map(t => (t.src && t.src.startsWith('blob:') ? { ...t, src: '' } : t));
-      localStorage.setItem(STORAGE_CUSTOM_TRACKS, JSON.stringify(customTracksToSave));
-    } catch {}
+    this.rebuildPlaylist(true);
 
-    // Automatically switch to the newly added song
-    this.selectTrack(nextPlaylist.length - 1);
+    if (options?.autoPlay !== false) {
+      this.selectTrackById(newTrack.id);
+    }
     return newTrack;
   }
 
   public updateTrackSrc(id: string, newSrc: string) {
-    const track = this.state.playlist.find(t => t.id === id);
+    const track = this.state.playlist.find((t) => t.id === id);
     if (track) {
       track.src = newSrc;
+      const local = this.localTracks.find((t) => t.id === id);
+      if (local) local.src = newSrc;
       this.notify();
     }
   }
 
   public removeCustomTrack(id: string) {
     const isCurrent = this.getCurrentTrack().id === id;
-    const nextPlaylist = this.state.playlist.filter(t => t.id !== id);
-    this.state.playlist = nextPlaylist;
-
-    try {
-      const customTracks = nextPlaylist.filter(t => t.isCustom);
-      localStorage.setItem(STORAGE_CUSTOM_TRACKS, JSON.stringify(customTracks));
-    } catch {}
-
-    if (isCurrent) {
+    this.localTracks = this.localTracks.filter((t) => t.id !== id);
+    this.persistLocalTracks();
+    this.rebuildPlaylist(!isCurrent);
+    if (isCurrent && this.state.playlist.length > 0) {
       this.selectTrack(0);
-    } else {
-      // readjust index if needed
-      const curId = this.getCurrentTrack()?.id;
-      const newIdx = nextPlaylist.findIndex(t => t.id === curId);
-      this.state.currentTrackIndex = newIdx !== -1 ? newIdx : 0;
-      this.notify();
     }
   }
 
   /**
-   * Helper to extract YouTube ID from standard URLs or direct IDs
+   * Admin-only permanent track deletion (works on default curated songs, shared Firestore songs, and local files).
+   */
+  public async deleteTrackAsAdmin(
+    trackId: string,
+    adminProof: string | null
+  ): Promise<{ ok: boolean; error?: string }> {
+    const target = this.state.playlist.find((t) => t.id === trackId);
+    if (!target) {
+      return { ok: false, error: 'ไม่พบเพลงที่ต้องการลบ' };
+    }
+
+    // Local device-only file can be deleted directly
+    if (target.isLocalFile && !target.isShared) {
+      this.removeCustomTrack(trackId);
+      return { ok: true };
+    }
+
+    if (!adminProof || !/^[a-f0-9]{64}$/.test(adminProof)) {
+      return { ok: false, error: 'ต้องเข้าสู่ระบบบัญชีแอดมิน (XOX89m) ก่อนลบเพลง' };
+    }
+
+    const safeTrackId = sanitizeDocId(trackId);
+    const isDefaultTrack = this.defaultTracks.some((t) => t.id === safeTrackId);
+    const isSharedTrack = this.sharedTracks.some((t) => t.id === safeTrackId);
+
+    try {
+      const batch = writeBatch(db);
+      const proofRef = doc(db, ADMIN_VERIFICATIONS_COLLECTION, safeTrackId);
+      batch.set(proofRef, {
+        proof: adminProof,
+        targetId: safeTrackId,
+        timestamp: Date.now()
+      });
+
+      if (isSharedTrack) {
+        batch.delete(doc(db, MUSIC_TRACKS_COLLECTION, safeTrackId));
+      }
+      if (isDefaultTrack) {
+        batch.set(doc(db, MUSIC_DELETED_COLLECTION, safeTrackId), {
+          trackId: safeTrackId,
+          deletedAt: Date.now()
+        });
+      }
+
+      await batch.commit();
+
+      // Update local state immediately
+      this.deletedIds.add(safeTrackId);
+      this.sharedTracks = this.sharedTracks.filter((t) => t.id !== safeTrackId);
+      this.localTracks = this.localTracks.filter((t) => t.id !== safeTrackId);
+      this.persistLocalTracks();
+      try {
+        localStorage.setItem(STORAGE_LOCAL_DELETED, JSON.stringify(Array.from(this.deletedIds)));
+      } catch {}
+
+      const wasCurrent = this.getCurrentTrack().id === safeTrackId;
+      this.rebuildPlaylist(!wasCurrent);
+      return { ok: true };
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `${MUSIC_TRACKS_COLLECTION}/${safeTrackId}`);
+      } catch {
+        // handled below
+      }
+      return { ok: false, error: 'ไม่สามารถลบเพลงบนระบบออนไลน์ได้ กรุณาลองใหม่อีกครั้ง' };
+    }
+  }
+
+  /**
+   * Helper to extract YouTube ID from standard URLs or direct 11-char IDs
    */
   public static extractYouTubeId(urlOrId: string): string | null {
     const trimmed = urlOrId.trim();
     if (!trimmed) return null;
 
-    // Direct 11-char ID
     if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) {
       return trimmed;
     }
 
-    // Match youtube.com, youtu.be, shorts, live, embed patterns
-    const regex = /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/|live\/))([\w-]{11})/;
+    const regex =
+      /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/|live\/)|music\.youtube\.com\/watch\?v=)([\w-]{11})/;
     const match = trimmed.match(regex);
     if (match) return match[1];
 
-    // Check URL parameters directly if valid URL
     try {
       if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
         const parsed = new URL(trimmed);
@@ -496,6 +1102,30 @@ class MusicStoreService {
 
     return null;
   }
+
+  /**
+   * Auto-fetch real YouTube title & channel via public YouTube oEmbed endpoint
+   */
+  public static async fetchYouTubeMetadata(
+    videoId: string
+  ): Promise<{ title?: string; artist?: string } | null> {
+    if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
+    try {
+      const targetUrl = `https://www.youtube.com/watch?v=${videoId}`;
+      const res = await fetch(
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(targetUrl)}&format=json`
+      );
+      if (!res.ok) return null;
+      const data = await res.json();
+      return {
+        title: typeof data.title === 'string' ? data.title.trim().slice(0, 140) : undefined,
+        artist: typeof data.author_name === 'string' ? data.author_name.trim().slice(0, 100) : undefined
+      };
+    } catch {
+      return null;
+    }
+  }
 }
 
 export const musicStore = new MusicStoreService();
+export { MusicStoreService };

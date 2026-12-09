@@ -31,6 +31,7 @@ export interface AuthActionResult {
   ok: boolean;
   error?: string;
   user?: UserProfile;
+  isAdmin?: boolean;
 }
 
 export interface UsernameCheckResult {
@@ -142,6 +143,8 @@ export function useAuth() {
       email
     );
     if (res.ok && res.user) {
+      adminProofRef.current = null;
+      setIsAdmin(false);
       setHasActiveSession(true);
       setUser((prev) => ({
         ...prev,
@@ -160,6 +163,13 @@ export function useAuth() {
   ): Promise<AuthActionResult> => {
     const res = await loginAccountFirestore(identifier, password);
     if (res.ok && res.user) {
+      if (res.isAdmin && res.adminProof) {
+        adminProofRef.current = res.adminProof;
+        setIsAdmin(true);
+      } else {
+        adminProofRef.current = null;
+        setIsAdmin(false);
+      }
       setHasActiveSession(true);
       setUser({
         ...res.user,
@@ -172,12 +182,14 @@ export function useAuth() {
         exploredElements: []
       });
     }
-    return res;
+    return { ok: res.ok, error: res.error, user: res.user, isAdmin: res.isAdmin };
   }, []);
 
   const signInWithGooglePopup = useCallback(async (): Promise<AuthActionResult> => {
     const res = await signInWithGoogleEmailFirestore(user);
     if (res.ok && res.user) {
+      adminProofRef.current = null;
+      setIsAdmin(false);
       setHasActiveSession(true);
       setUser((prev) => ({
         ...prev,
@@ -193,10 +205,20 @@ export function useAuth() {
     password: string
   ): Promise<AuthActionResult> => {
     const res = await verifyAdminCredentials(username, password);
-    if (res.ok && res.adminProof) {
+    if (res.ok && res.adminProof && res.user) {
       adminProofRef.current = res.adminProof;
       setIsAdmin(true);
-      return { ok: true };
+      setHasActiveSession(true);
+      setUser({
+        ...res.user,
+        isGuest: false,
+        hasPassword: true,
+        unlockedAchievements: Array.isArray(res.user.unlockedAchievements) ? res.user.unlockedAchievements : [],
+        modesPlayed: Array.isArray(res.user.modesPlayed) ? res.user.modesPlayed : [],
+        achievementsProgress: {},
+        exploredElements: []
+      });
+      return { ok: true, user: res.user, isAdmin: true };
     }
     return { ok: false, error: res.error || 'ชื่อผู้ใช้หรือรหัสผ่านแอดมินไม่ถูกต้อง' };
   }, []);
@@ -245,6 +267,8 @@ export function useAuth() {
   }, [user]);
 
   const logout = useCallback(() => {
+    adminProofRef.current = null;
+    setIsAdmin(false);
     setHasActiveSession(false);
     const guestUser = createFreshGuestProfile();
     setUser(guestUser);

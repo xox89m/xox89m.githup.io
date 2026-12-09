@@ -213,6 +213,33 @@ service cloud.firestore {
              hashing.sha256(data.proof.toUtf8()).toBase64() == 'i+eiNO/jCXCfnbd4jDl/2ZZrybRbX7HS6rhikAy7UgQ=';
     }
 
+    // 12. Shared Music Tracks & Admin Deletion Tombstones
+    function isValidMusicTrack(data) {
+      return data.keys().hasAll(['id', 'title', 'artist', 'type', 'src', 'duration', 'addedBy', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'title', 'artist', 'type', 'src', 'duration', 'addedBy', 'createdAt', 'category', 'coverUrl', 'bestPartSec']) &&
+             isValidId(data.id) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.artist is string && data.artist.size() >= 1 && data.artist.size() <= 100 &&
+             data.type in ['youtube', 'audio'] &&
+             (
+               (data.type == 'youtube' && data.src is string && data.src.size() == 11 && data.src.matches('^[a-zA-Z0-9_\\-]+$')) ||
+               (data.type == 'audio' && data.src is string && data.src.size() >= 8 && data.src.size() <= 500 && data.src.matches('^https?://.*'))
+             ) &&
+             data.duration is number && data.duration >= 1 && data.duration <= 36000 &&
+             data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 64 &&
+             data.createdAt is number && data.createdAt >= 0 &&
+             (!('category' in data) || (data.category is string && data.category.size() <= 40)) &&
+             (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 300 && (data.coverUrl == '' || data.coverUrl.matches('^https://.*')))) &&
+             (!('bestPartSec' in data) || (data.bestPartSec is number && data.bestPartSec >= 0 && data.bestPartSec <= 36000));
+    }
+
+    function isValidMusicDeletion(data) {
+      return data.keys().hasAll(['trackId', 'deletedAt']) &&
+             data.keys().hasOnly(['trackId', 'deletedAt']) &&
+             isValidId(data.trackId) &&
+             data.deletedAt is number && data.deletedAt >= 0;
+    }
+
     match /play_logs/{logId} {
       allow create: if isValidId(logId) && isValidPlayLog(incoming());
       allow read: if true;
@@ -370,6 +397,34 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerId', 'opponentLeft', 'players', 'updatedAt']))
                        );
       allow delete: if isValidId(roomId) && existing().status == 'waiting';
+    }
+
+    match /music_tracks/{trackId} {
+      allow read: if true;
+      allow create: if isValidId(trackId) &&
+                       isValidMusicTrack(incoming()) &&
+                       incoming().id == trackId;
+      allow update: if false;
+      allow delete: if isValidId(trackId) && (
+        isFirebaseEmailAdmin() ||
+        existsAfter(/databases/$(database)/documents/admin_verifications/$(trackId))
+      );
+    }
+
+    match /music_deleted/{trackId} {
+      allow read: if true;
+      allow create: if isValidId(trackId) &&
+                       isValidMusicDeletion(incoming()) &&
+                       incoming().trackId == trackId &&
+                       (
+                         isFirebaseEmailAdmin() ||
+                         existsAfter(/databases/$(database)/documents/admin_verifications/$(trackId))
+                       );
+      allow update: if false;
+      allow delete: if isValidId(trackId) && (
+        isFirebaseEmailAdmin() ||
+        existsAfter(/databases/$(database)/documents/admin_verifications/$(trackId))
+      );
     }
   }
 }

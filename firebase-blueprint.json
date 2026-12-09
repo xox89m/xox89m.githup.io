@@ -546,6 +546,86 @@
         "targetId",
         "timestamp"
       ]
+    },
+    "MusicTrack": {
+      "title": "MusicTrack",
+      "description": "Shared playlist track synced across users and manageable by admin",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique track ID"
+        },
+        "title": {
+          "type": "string",
+          "description": "Track title"
+        },
+        "artist": {
+          "type": "string",
+          "description": "Track artist name"
+        },
+        "type": {
+          "type": "string",
+          "description": "Playback source type: youtube or audio"
+        },
+        "src": {
+          "type": "string",
+          "description": "11-char YouTube video ID or https audio URL"
+        },
+        "duration": {
+          "type": "number",
+          "description": "Track duration in seconds"
+        },
+        "addedBy": {
+          "type": "string",
+          "description": "Display name of user who added the track"
+        },
+        "category": {
+          "type": "string",
+          "description": "Genre or category label"
+        },
+        "coverUrl": {
+          "type": "string",
+          "description": "Optional https album art URL"
+        },
+        "bestPartSec": {
+          "type": "number",
+          "description": "Optional chorus or highlight timestamp in seconds"
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Epoch millisecond timestamp"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "artist",
+        "type",
+        "src",
+        "duration",
+        "addedBy",
+        "createdAt"
+      ]
+    },
+    "MusicDeletion": {
+      "title": "MusicDeletion",
+      "description": "Admin tombstone hiding a deleted built-in default song globally for all users",
+      "type": "object",
+      "properties": {
+        "trackId": {
+          "type": "string",
+          "description": "ID of the deleted built-in track"
+        },
+        "deletedAt": {
+          "type": "number",
+          "description": "Epoch millisecond timestamp of deletion"
+        }
+      },
+      "required": [
+        "trackId",
+        "deletedAt"
+      ]
     }
   },
   "firestore": {
@@ -591,7 +671,15 @@
     },
     "/admin_verifications/{actionId}": {
       "schema": "AdminVerification",
-      "description": "Write-only admin authorization log gating review deletion via atomic batch"
+      "description": "Write-only admin authorization log gating review and song deletion via atomic batch"
+    },
+    "/music_tracks/{trackId}": {
+      "schema": "MusicTrack",
+      "description": "Shared online playlist tracks synced across devices and deletable by admin"
+    },
+    "/music_deleted/{trackId}": {
+      "schema": "MusicDeletion",
+      "description": "Admin-managed list of deleted default tracks"
     }
   }
 }

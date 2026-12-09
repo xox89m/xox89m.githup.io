@@ -12,6 +12,8 @@ export interface OnlineAuthResult {
   ok: boolean;
   error?: string;
   user?: UserProfile;
+  isAdmin?: boolean;
+  adminProof?: string;
 }
 
 export interface OnlineUsernameCheckResult {
@@ -23,6 +25,7 @@ export interface AdminLoginResult {
   ok: boolean;
   error?: string;
   adminProof?: string;
+  user?: UserProfile;
 }
 
 const PLAYERS_COLLECTION = 'players';
@@ -31,7 +34,8 @@ const CREDENTIALS_COLLECTION = 'account_credentials';
 const SCORE_EVENTS_COLLECTION = 'score_events';
 
 // One-way PBKDF2-SHA256 (150,000 iterations) verifier for strict admin access (no plaintext password stored)
-const ADMIN_USERNAME_EXACT = 'XOX89m';
+export const ADMIN_PLAYER_ID = 'admin_xox89m';
+export const ADMIN_USERNAME_EXACT = 'XOX89m';
 const ADMIN_PBKDF2_SALT_HEX = '7a4e91c308f52d6b4c9e1a30f8b2d574';
 const ADMIN_PBKDF2_HASH_HEX = '83bce6944fcbc2c8919e4baeeb4e7788237d1e526c7050b73234f5ffd48a9557';
 
@@ -174,8 +178,8 @@ function timingSafeEqualHex(a: string, b: string): boolean {
 }
 
 /**
- * Strictly verify Admin credentials (case-sensitive username XOX89m + PBKDF2-SHA256 verified password).
- * Produces an in-memory action proof verified via SHA-256 by Firestore security rules.
+ * Strictly verify Admin credentials (case-sensitive username XOX89m + PBKDF2-SHA256 verified password)
+ * and load or initialize the unified persistent Admin player account in Firestore.
  */
 export async function verifyAdminCredentials(
   username: string,
@@ -183,31 +187,84 @@ export async function verifyAdminCredentials(
 ): Promise<AdminLoginResult> {
   const cleanUser = (username || '').trim();
   if (cleanUser !== ADMIN_USERNAME_EXACT) {
-    return { ok: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านแอดมินไม่ถูกต้อง' };
+    return { ok: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' };
   }
   if (!password || password.length < 8) {
-    return { ok: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านแอดมินไม่ถูกต้อง' };
+    return { ok: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' };
   }
 
   try {
     const candidateHash = await derivePasswordHash(password, ADMIN_PBKDF2_SALT_HEX, 150000);
     if (!timingSafeEqualHex(candidateHash, ADMIN_PBKDF2_HASH_HEX)) {
-      return { ok: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านแอดมินไม่ถูกต้อง' };
+      return { ok: false, error: 'รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง' };
     }
     const adminProof = await sha256Hex(`${ADMIN_USERNAME_EXACT}:${password}:chem-admin-v1`);
-    return { ok: true, adminProof };
+
+    // Load or create unified persistent Admin profile in Firestore
+    let adminProfile: UserProfile = {
+      id: ADMIN_PLAYER_ID,
+      name: ADMIN_USERNAME_EXACT,
+      avatar: 'crown',
+      totalPoints: 0,
+      level: 1,
+      gamesPlayed: 0,
+      wins: 0,
+      highestCombo: 0,
+      accuracy: 0,
+      totalAnswered: 0,
+      isGuest: false,
+      hasPassword: true,
+      unlockedAchievements: [],
+      modesPlayed: [],
+      achievementsProgress: {},
+      exploredElements: []
+    };
+
+    try {
+      const playerRef = doc(db, PLAYERS_COLLECTION, ADMIN_PLAYER_ID);
+      const snap = await getDoc(playerRef);
+      if (snap.exists()) {
+        const restored = docToUserProfile(snap.data() as Record<string, unknown>, ADMIN_PLAYER_ID);
+        adminProfile = {
+          ...adminProfile,
+          ...restored,
+          id: ADMIN_PLAYER_ID,
+          name: ADMIN_USERNAME_EXACT,
+          isGuest: false,
+          hasPassword: true
+        };
+      } else {
+        const nameKey = await computeUsernameKey(ADMIN_USERNAME_EXACT);
+        const payload = buildPlayerDocPayload(adminProfile, nameKey);
+        await setDoc(playerRef, payload);
+        const unameRef = doc(db, USERNAMES_COLLECTION, nameKey);
+        const unameSnap = await getDoc(unameRef);
+        if (!unameSnap.exists()) {
+          await setDoc(unameRef, {
+            playerId: ADMIN_PLAYER_ID,
+            displayName: ADMIN_USERNAME_EXACT,
+            hasPassword: true,
+            updatedAt: Date.now()
+          });
+        }
+      }
+    } catch (syncErr) {
+      console.warn('Admin Firestore profile sync fallback:', syncErr);
+    }
+
+    return { ok: true, adminProof, user: adminProfile };
   } catch {
     return { ok: false, error: 'ไม่สามารถตรวจสอบสิทธิ์แอดมินได้ กรุณาลองใหม่' };
   }
 }
 
-function validateUsernameText(raw: string): string | null {
+function validateUsernameText(raw: string, allowAdminAccount = false): string | null {
   const trimmed = (raw || '').trim().replace(/\s+/g, ' ');
   if (trimmed.length < 2 || trimmed.length > 24) {
     return 'ชื่อผู้ใช้ต้องมีความยาว 2–24 ตัวอักษร';
   }
   const norm = normalizeUsername(trimmed);
-  if (norm === normalizeUsername(ADMIN_USERNAME_EXACT)) {
+  if (!allowAdminAccount && norm === normalizeUsername(ADMIN_USERNAME_EXACT)) {
     return 'ชื่อผู้ใช้นี้สงวนไว้สำหรับผู้ดูแลระบบ กรุณาตั้งชื่ออื่น';
   }
   if (REMOVED_BOT_NAMES.has(norm) || norm.includes('บอส3/1')) {
@@ -494,6 +551,20 @@ export async function loginAccountFirestore(
     return { ok: false, error: 'กรุณากรอกอีเมลหรือชื่อผู้ใช้ และรหัสผ่านให้ครบถ้วน' };
   }
 
+  // Unified Admin Account Login: XOX89m signs in directly via the normal login form
+  if (normalizeUsername(rawInput) === normalizeUsername(ADMIN_USERNAME_EXACT)) {
+    const adminRes = await verifyAdminCredentials(rawInput, password);
+    if (adminRes.ok && adminRes.user && adminRes.adminProof) {
+      return {
+        ok: true,
+        user: adminRes.user,
+        isAdmin: true,
+        adminProof: adminRes.adminProof
+      };
+    }
+    return { ok: false, error: adminRes.error || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' };
+  }
+
   try {
     const looksLikeEmail = rawInput.includes('@');
     const primaryKey = looksLikeEmail
@@ -737,8 +808,11 @@ export async function updateProfileFirestore(
   newName: string,
   newAvatar: string
 ): Promise<OnlineAuthResult> {
-  const cleanName = (newName || '').trim().replace(/\s+/g, ' ');
-  const validationErr = validateUsernameText(cleanName);
+  const isAdminAccount = sanitizeDocId(currentUser.id) === ADMIN_PLAYER_ID;
+  const cleanName = isAdminAccount
+    ? ADMIN_USERNAME_EXACT
+    : (newName || '').trim().replace(/\s+/g, ' ');
+  const validationErr = validateUsernameText(cleanName, isAdminAccount);
   if (validationErr) {
     return { ok: false, error: validationErr };
   }

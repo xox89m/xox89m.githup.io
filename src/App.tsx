@@ -14,6 +14,7 @@ import { AudioSettingsModal } from './components/AudioSettingsModal';
 import { AnalyticsModal } from './components/AnalyticsModal';
 import { RatingReviewModal } from './components/RatingReviewModal';
 import { deleteGameReviewAsAdmin } from './services/reviewService';
+import { musicStore } from './services/musicStore';
 import { MusicPlayer } from './components/MusicPlayer';
 import { AchievementUnlockToast } from './components/AchievementUnlockToast';
 import { GuideModal } from './components/GuideModal';
@@ -84,6 +85,10 @@ export default function App() {
   const handleDeleteReview = (reviewId: string) => {
     return deleteGameReviewAsAdmin(reviewId, getAdminProof());
   };
+
+  const handleDeleteTrack = (trackId: string) => {
+    return musicStore.deleteTrackAsAdmin(trackId, getAdminProof());
+  };
   const {
     leaderboard,
     onlineUsers,
@@ -108,6 +113,7 @@ export default function App() {
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showAuth, setShowAuth] = useState(false);
   const [authModalTab, setAuthModalTab] = useState<'account' | 'rating' | 'achievements'>('account');
+  const [authModalSubTab, setAuthModalSubTab] = useState<'login' | 'register' | undefined>(undefined);
   const [showAudioSettings, setShowAudioSettings] = useState(false);
   const [showAnalytics, setShowAnalytics] = useState(false);
   const [analyticsInitialUserId, setAnalyticsInitialUserId] = useState<string>('all');
@@ -131,8 +137,12 @@ export default function App() {
 
   const isPreTestMandatory = !assessmentProgress.preTestResult;
 
-  const openAuthModal = (tab: 'account' | 'rating' | 'achievements' = 'account') => {
+  const openAuthModal = (
+    tab: 'account' | 'rating' | 'achievements' = 'account',
+    subTab?: 'login' | 'register'
+  ) => {
     setAuthModalTab(tab);
+    setAuthModalSubTab(subTab);
     setShowAuth(true);
   };
 
@@ -343,6 +353,7 @@ export default function App() {
       {/* Responsive Navbar (Distinct Mobile & Desktop Bars via CSS Media Queries) */}
       <Navbar
         user={user}
+        isAdmin={isAdmin}
         onlineCount={onlineCount}
         isConnected={isConnected}
         onGoHome={() => setActiveScreen('home')}
@@ -1424,6 +1435,7 @@ export default function App() {
         onUpdateProfile={updateProfile}
         onDeleteReview={handleDeleteReview}
         initialTab={authModalTab}
+        initialSubTab={authModalSubTab}
         onRecordReview={recordReview}
       />
 
@@ -1441,7 +1453,7 @@ export default function App() {
         leaderboard={leaderboard}
         initialSelectedUserId={isAdmin ? analyticsInitialUserId : user.id}
         isAdmin={isAdmin}
-        onOpenAdminLogin={() => openAuthModal('account')}
+        onOpenAdminLogin={() => openAuthModal('account', 'login')}
       />
 
       {/* Rating and Review System Modal */}
@@ -1453,13 +1465,16 @@ export default function App() {
         onDeleteReview={handleDeleteReview}
       />
 
-      {/* Persistent & Floating Music Player */}
+      {/* Persistent & Floating BitChord Music Player */}
       <MusicPlayer
         isGameActive={activeScreen === 'quiz' || activeScreen === 'battle'}
         isOpenModal={showMusicPlayerModal}
         onCloseModal={() => setShowMusicPlayerModal(false)}
         onRequestOpenModal={() => setShowMusicPlayerModal(true)}
         hideFloatingBar={isPreTestMandatory || showPostTest}
+        isAdmin={isAdmin}
+        currentUserName={user.name}
+        onAdminDeleteTrack={handleDeleteTrack}
       />
 
       {/* Beginner & Game Guide Modal */}

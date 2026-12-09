@@ -12,7 +12,8 @@ import {
   Award,
   BookOpen,
   FlaskConical,
-  Menu
+  Menu,
+  Shield
 } from 'lucide-react';
 import { useAudio } from '../hooks/useAudio';
 import { useMusic } from '../hooks/useMusic';
@@ -20,6 +21,7 @@ import { PlayerAvatar } from './AppIcons';
 
 interface Props {
   user: UserProfile;
+  isAdmin?: boolean;
   onlineCount?: number;
   isConnected?: boolean;
   onGoHome?: () => void;
@@ -36,6 +38,7 @@ interface Props {
 
 export const Navbar: React.FC<Props> = ({
   user,
+  isAdmin = false,
   onlineCount = 1,
   isConnected = true,
   onGoHome,
@@ -291,6 +294,9 @@ export const Navbar: React.FC<Props> = ({
               <span className="max-w-[90px] truncate">
                 {user.isGuest ? 'เข้าสู่ระบบ' : user.name}
               </span>
+              {isAdmin && (
+                <Shield className="h-3.5 w-3.5 text-amber-500 shrink-0" aria-label="บัญชีแอดมิน" />
+              )}
             </button>
             <button
               type="button"
