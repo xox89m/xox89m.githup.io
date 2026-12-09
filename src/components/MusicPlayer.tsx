@@ -82,12 +82,16 @@ export const MusicPlayer: React.FC<Props> = ({
   const [activeTab, setActiveTab] = useState<'playlist' | 'add' | 'lyrics'>('playlist');
   const [showLyricsDrawer, setShowLyricsDrawer] = useState<boolean>(false);
 
-  // Toggle hiding the floating bottom bar during gameplay
+  // Toggle between compact draggable floating widget and full floating bottom bar
   const [isBarHidden, setIsBarHidden] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('chem_music_bar_hidden') === 'true';
+      const saved = localStorage.getItem('chem_music_bar_hidden');
+      if (saved === 'true') return true;
+      if (saved === 'false') return false;
+      // Default to compact draggable floating widget on mobile so it floats neatly over the main menu
+      return typeof window !== 'undefined' ? window.innerWidth <= 768 : false;
     } catch {
-      return false;
+      return typeof window !== 'undefined' ? window.innerWidth <= 768 : false;
     }
   });
 
@@ -540,8 +544,8 @@ export const MusicPlayer: React.FC<Props> = ({
               isDraggingRef.current = false;
             }, 120);
           }}
-          whileDrag={{ scale: 1.06, cursor: 'grabbing' }}
-          className="fixed bottom-4 right-4 z-40 touch-none select-none"
+          whileDrag={{ scale: 1.05, cursor: 'grabbing' }}
+          className="music-floating-bar-root fixed bottom-[68px] md:bottom-4 right-3 md:right-4 z-40 touch-none select-none"
         >
           <div className="flex items-center gap-1.5 bg-slate-900/95 dark:bg-black/95 text-white border-2 border-pink-500/80 rounded-full pl-1.5 pr-2 py-1 shadow-[0_4px_20px_rgba(0,0,0,0.4),3px_3px_0px_#0f172a] backdrop-blur-md cursor-grab active:cursor-grabbing hover:border-pink-400 transition-colors">
             {/* Visual Drag Handle Icon */}
@@ -605,8 +609,21 @@ export const MusicPlayer: React.FC<Props> = ({
           </div>
         </motion.div>
       ) : (
-        /* Full Floating Player Bar */
-        <div className="fixed bottom-3 left-3 right-3 max-w-xl mx-auto z-40 animate-in fade-in slide-in-from-bottom-2">
+        /* Full Floating Player Bar (draggable on mobile & desktop) */
+        <motion.div
+          drag
+          dragMomentum={false}
+          dragElastic={0.12}
+          onDragStart={() => {
+            isDraggingRef.current = true;
+          }}
+          onDragEnd={() => {
+            setTimeout(() => {
+              isDraggingRef.current = false;
+            }, 120);
+          }}
+          className="music-floating-bar-root fixed bottom-[68px] md:bottom-3 left-3 right-3 max-w-xl mx-auto z-40 animate-in fade-in slide-in-from-bottom-2 touch-none"
+        >
           <div className="bg-slate-900/95 dark:bg-black/95 text-white border-2 border-slate-800 dark:border-zinc-700 backdrop-blur-md rounded-2xl p-2.5 shadow-[4px_4px_0px_#0f172a] transition-all">
             
             {/* Top Row: Track info & Quick Open Modal */}
@@ -761,13 +778,14 @@ export const MusicPlayer: React.FC<Props> = ({
                 }}
                 className="mt-1 text-center py-0.5 px-2 bg-slate-800/60 rounded-lg cursor-pointer hover:bg-slate-800 transition"
               >
-                <p className="text-[10px] text-pink-300 font-bold truncate animate-pulse">
-                  🎶 {activeLyric.text}
+                <p className="text-[10px] text-pink-300 font-bold truncate animate-pulse flex items-center justify-center gap-1">
+                  <Music className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{activeLyric.text}</span>
                 </p>
               </div>
             )}
           </div>
-        </div>
+        </motion.div>
       ))}
 
       {/* ========================================================================= */}

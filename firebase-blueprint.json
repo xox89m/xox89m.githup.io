@@ -95,6 +95,70 @@
         "rating",
         "timestamp"
       ]
+    },
+    "AssessmentResult": {
+      "title": "AssessmentResult",
+      "description": "Pre-test and 10-minute post-test 5-question periodic table assessment scores for learning comparison",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "description": "Unique assessment pair session identifier linking pre-test and post-test"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Player identifier or guest ID"
+        },
+        "userName": {
+          "type": "string",
+          "description": "Optional player display name entered during pre-test"
+        },
+        "phase": {
+          "type": "string",
+          "description": "Assessment phase: pre or post"
+        },
+        "score": {
+          "type": "number",
+          "description": "Number of correct answers out of 5"
+        },
+        "totalQuestions": {
+          "type": "number",
+          "description": "Total number of questions (5)"
+        },
+        "accuracy": {
+          "type": "number",
+          "description": "Accuracy percentage (0 to 100)"
+        },
+        "durationSec": {
+          "type": "number",
+          "description": "Seconds taken to complete the 5-question test"
+        },
+        "elapsedPlaySec": {
+          "type": "number",
+          "description": "Accumulated gameplay seconds before taking this test"
+        },
+        "answers": {
+          "type": "array",
+          "description": "List of per-question answer details"
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO timestamp string when the assessment was completed"
+        }
+      },
+      "required": [
+        "sessionId",
+        "userId",
+        "userName",
+        "phase",
+        "score",
+        "totalQuestions",
+        "accuracy",
+        "durationSec",
+        "elapsedPlaySec",
+        "answers",
+        "timestamp"
+      ]
     }
   },
   "firestore": {
@@ -105,6 +169,10 @@
     "/reviews/{reviewId}": {
       "schema": "Review",
       "description": "Collection of user game ratings and reviews"
+    },
+    "/assessment_results/{resultId}": {
+      "schema": "AssessmentResult",
+      "description": "Collection of mandatory 5-question Pre-Test and 10-minute Post-Test results for easy comparison"
     }
   }
 }

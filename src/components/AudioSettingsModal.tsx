@@ -12,7 +12,10 @@ import {
   Sun, 
   Moon, 
   Zap, 
-  Radio 
+  Radio,
+  XCircle,
+  Lightbulb,
+  Trophy
 } from 'lucide-react';
 
 interface Props {
@@ -66,8 +69,8 @@ export const AudioSettingsModal: React.FC<Props> = ({ isOpen, onClose, onOpenMus
             : 'bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 text-slate-900'
         }`}>
           <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/90 dark:bg-zinc-900 text-2xl shadow-sm border-2 border-slate-900 dark:border-zinc-700">
-              {theme === 'dark' ? '🌙' : '🔊'}
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/90 dark:bg-zinc-900 shadow-sm border-2 border-slate-900 dark:border-zinc-700">
+              {theme === 'dark' ? <Moon className="h-5 w-5 text-cyan-400" /> : <Volume2 className="h-5 w-5 text-amber-600" />}
             </div>
             <div>
               <h2 className="text-lg font-black tracking-tight">ตั้งค่าระบบเสียง & โหมด</h2>
@@ -95,8 +98,18 @@ export const AudioSettingsModal: React.FC<Props> = ({ isOpen, onClose, onOpenMus
                   โหมดการแสดงผล & โทนเสียง (Dual Audio Mode)
                 </span>
               </div>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-cyan-950 text-blue-700 dark:text-cyan-300 border border-blue-300 dark:border-cyan-800">
-                {theme === 'dark' ? '🌙 โหมดมืด' : '☀️ โหมดสว่าง'}
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-cyan-950 text-blue-700 dark:text-cyan-300 border border-blue-300 dark:border-cyan-800">
+                {theme === 'dark' ? (
+                  <>
+                    <Moon className="h-3 w-3" />
+                    <span>โหมดมืด</span>
+                  </>
+                ) : (
+                  <>
+                    <Sun className="h-3 w-3" />
+                    <span>โหมดสว่าง</span>
+                  </>
+                )}
               </span>
             </div>
 
@@ -235,7 +248,7 @@ export const AudioSettingsModal: React.FC<Props> = ({ isOpen, onClose, onOpenMus
                   className="py-2 px-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-50 cursor-pointer"
                 >
                   <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                  <span>ตอบถูก ✓</span>
+                  <span>ตอบถูก</span>
                 </button>
 
                 <button
@@ -245,7 +258,7 @@ export const AudioSettingsModal: React.FC<Props> = ({ isOpen, onClose, onOpenMus
                   className="py-2 px-2.5 rounded-xl bg-orange-50 dark:bg-orange-950/50 hover:bg-orange-100 dark:hover:bg-orange-900/60 border border-orange-300 dark:border-orange-700 text-orange-800 dark:text-orange-300 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-50 cursor-pointer"
                 >
                   <Flame className="h-3.5 w-3.5 text-orange-600 dark:text-orange-400" />
-                  <span>คอมโบ 🔥</span>
+                  <span>คอมโบ</span>
                 </button>
 
                 <button
@@ -254,7 +267,7 @@ export const AudioSettingsModal: React.FC<Props> = ({ isOpen, onClose, onOpenMus
                   onClick={() => playWrong()}
                   className="py-2 px-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 border border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-300 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-50 cursor-pointer"
                 >
-                  <span className="text-xs">❌</span>
+                  <XCircle className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
                   <span>ตอบผิด</span>
                 </button>
 
@@ -265,7 +278,7 @@ export const AudioSettingsModal: React.FC<Props> = ({ isOpen, onClose, onOpenMus
                   className="py-2 px-2.5 rounded-xl bg-purple-50 dark:bg-purple-950/50 hover:bg-purple-100 dark:hover:bg-purple-900/60 border border-purple-300 dark:border-purple-700 text-purple-800 dark:text-purple-300 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-50 cursor-pointer"
                 >
                   <Zap className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
-                  <span>เริ่มดวล ⚡</span>
+                  <span>เริ่มดวล</span>
                 </button>
 
                 <button
@@ -274,8 +287,8 @@ export const AudioSettingsModal: React.FC<Props> = ({ isOpen, onClose, onOpenMus
                   onClick={() => playLifeline()}
                   className="py-2 px-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-300 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-50 cursor-pointer"
                 >
-                  <Sparkles className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                  <span>ตัวช่วย 💡</span>
+                  <Lightbulb className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                  <span>ตัวช่วย</span>
                 </button>
 
                 <button
@@ -284,8 +297,8 @@ export const AudioSettingsModal: React.FC<Props> = ({ isOpen, onClose, onOpenMus
                   onClick={() => playVictory()}
                   className="py-2 px-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 disabled:opacity-50 cursor-pointer"
                 >
-                  <Award className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                  <span>ฉลองชัย 🏆</span>
+                  <Trophy className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                  <span>ฉลองชัย</span>
                 </button>
               </div>
             </div>
@@ -318,7 +331,14 @@ export const AudioSettingsModal: React.FC<Props> = ({ isOpen, onClose, onOpenMus
                     : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-zinc-700'
                 }`}
               >
-                {isBgmEnabled && !isMuted ? 'กำลังเล่น 🎵' : 'เปิดดนตรี'}
+                {isBgmEnabled && !isMuted ? (
+                  <span className="inline-flex items-center gap-1">
+                    <Music className="h-3 w-3" />
+                    <span>กำลังเล่น</span>
+                  </span>
+                ) : (
+                  'เปิดดนตรี'
+                )}
               </button>
             </div>
 
@@ -384,7 +404,14 @@ export const AudioSettingsModal: React.FC<Props> = ({ isOpen, onClose, onOpenMus
                       : 'bg-white dark:bg-zinc-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
                   }`}
                 >
-                  {isIdleSongEnabled && !isMuted ? 'กำลังเปิด 🎶' : 'เปิดเพลงคลอ'}
+                  {isIdleSongEnabled && !isMuted ? (
+                    <span className="inline-flex items-center gap-1">
+                      <Music className="h-3 w-3" />
+                      <span>กำลังเปิด</span>
+                    </span>
+                  ) : (
+                    'เปิดเพลงคลอ'
+                  )}
                 </button>
               </div>
             </div>

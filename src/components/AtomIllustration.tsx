@@ -76,32 +76,19 @@ export const AtomIllustration: React.FC<Props> = ({
 
   return (
     <div className="flex flex-col items-center justify-center select-none">
-      {/* Visual SVG Atom Orbit Model with Dark Mode Glow */}
-      <div className="relative flex items-center justify-center p-2 rounded-2xl bg-slate-900/90 dark:bg-black/90 border-2 border-slate-700 dark:border-zinc-700 shadow-[0_0_15px_rgba(0,0,0,0.5)]">
+      {/* Visual SVG Atom Orbit Model */}
+      <div className="relative flex items-center justify-center p-2 rounded-xl bg-slate-900 dark:bg-slate-950 border border-slate-700 dark:border-slate-800">
         <svg
           width={dimension}
           height={dimension}
           viewBox={`0 0 ${dimension} ${dimension}`}
           className="overflow-visible"
         >
-          <defs>
-            <radialGradient id={`nucleus-grad-${element.symbol}`} cx="40%" cy="40%" r="60%">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.9" />
-              <stop offset="40%" stopColor={colors.ring} stopOpacity="1" />
-              <stop offset="100%" stopColor={colors.nucleus} stopOpacity="1" />
-            </radialGradient>
-            <filter id={`glow-${element.symbol}`} x="-30%" y="-30%" width="160%" height="160%">
-              <feGaussianBlur stdDeviation="3" result="blur" />
-              <feComposite in="SourceGraphic" in2="blur" operator="over" />
-            </filter>
-          </defs>
-
           {/* Electron Orbits */}
           {shells.map((electronCount, sIdx) => {
             const r = nucleusRadius + 8 + (sIdx + 1) * orbitStep;
             return (
               <g key={`orbit-${sIdx}`}>
-                {/* Orbit Ring */}
                 <circle
                   cx={center}
                   cy={center}
@@ -114,7 +101,6 @@ export const AtomIllustration: React.FC<Props> = ({
                   className="transition-all duration-300"
                 />
 
-                {/* Electrons orbiting on this ring */}
                 {Array.from({ length: Math.min(electronCount, 12) }).map((_, eIdx) => {
                   const angle = (2 * Math.PI * eIdx) / Math.min(electronCount, 12);
                   const ex = center + r * Math.cos(angle);
@@ -130,7 +116,6 @@ export const AtomIllustration: React.FC<Props> = ({
                       fill={colors.electron}
                       stroke="#ffffff"
                       strokeWidth={1}
-                      filter={`url(#glow-${element.symbol})`}
                     />
                   );
                 })}
@@ -138,40 +123,38 @@ export const AtomIllustration: React.FC<Props> = ({
             );
           })}
 
-          {/* Central Nucleus with Glow */}
+          {/* Central Nucleus */}
           <circle
             cx={center}
             cy={center}
             r={nucleusRadius}
-            fill={`url(#nucleus-grad-${element.symbol})`}
-            filter={`url(#glow-${element.symbol})`}
-            className="animate-pulse"
+            fill={colors.nucleus}
+            stroke={colors.electron}
+            strokeWidth={1.5}
           />
 
           {/* Symbol in Center */}
           <text
-            cx={center}
-            cy={center}
             x={center}
             y={center + (size === 'sm' ? 4 : 6)}
             textAnchor="middle"
             fill="#ffffff"
-            fontWeight="900"
+            fontWeight="800"
             fontSize={size === 'sm' ? 12 : size === 'lg' ? 18 : 14}
-            fontFamily="'Sarabun', 'Mali', sans-serif"
-            className="pointer-events-none drop-shadow-md"
+            fontFamily="'Sarabun', sans-serif"
+            className="pointer-events-none"
           >
             {element.symbol}
           </text>
         </svg>
 
-        {/* Floating Atomic Number Badge */}
-        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md text-[10px] font-black bg-white/10 text-white border border-white/20 backdrop-blur-xs">
+        {/* Atomic Number Badge */}
+        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-100 border border-slate-700">
           Z = {element.atomicNumber}
         </span>
 
         {/* State of matter tag */}
-        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-white/10 text-white border border-white/20">
+        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded text-[9px] font-semibold bg-slate-800 text-slate-200 border border-slate-700">
           {element.period <= 2 && element.group >= 17 ? 'แก๊ส' : element.symbol === 'Hg' || element.symbol === 'Br' ? 'ของเหลว' : 'ของแข็ง'}
         </span>
       </div>
@@ -179,9 +162,9 @@ export const AtomIllustration: React.FC<Props> = ({
       {/* Electron Configuration Breakdown */}
       {showDetails && (
         <div className="mt-2 text-center">
-          <div className="flex items-center justify-center gap-1 text-[11px] font-bold text-slate-300 dark:text-slate-200">
+          <div className="flex items-center justify-center gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
             <span>อิเล็กตรอนรอบวง:</span>
-            <span className="text-amber-300 font-black">
+            <span className="text-blue-600 dark:text-blue-400 font-bold tabular-nums">
               [{shells.join(' · ')}]
             </span>
           </div>

@@ -4,7 +4,7 @@ import { ELEMENTS, CATEGORY_INFO } from '../data/elements';
 import confetti from 'canvas-confetti';
 import { soundManager } from '../utils/audio';
 import { trackAnswerEvent } from '../services/analytics';
-import { ArrowLeft, Heart, RefreshCw, Sparkles, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Heart, RefreshCw, Sparkles, CheckCircle2, XCircle, Link2, Flame } from 'lucide-react';
 
 interface Props {
   user?: UserProfile;
@@ -102,7 +102,7 @@ export const ModePropertyMatch: React.FC<Props> = ({ user, onBackToMenu, onAddSc
       onAddScore(points, false, newCombo);
       onRecordPropertyMatch?.();
 
-      setFeedback({ text: `✅ จับคู่ถูกต้อง! +${points} แต้ม`, type: 'correct' });
+      setFeedback({ text: `จับคู่ถูกต้อง! +${points} แต้ม`, type: 'correct' });
 
       setSelectedSymbol(null);
       setSelectedProperty(null);
@@ -119,7 +119,7 @@ export const ModePropertyMatch: React.FC<Props> = ({ user, onBackToMenu, onAddSc
     } else {
       // MISMATCH!
       soundManager.playWrong();
-      setFeedback({ text: '❌ ยังไม่ตรงกัน ลองใหม่อีกครั้ง!', type: 'wrong' });
+      setFeedback({ text: 'ยังไม่ตรงกัน ลองใหม่อีกครั้ง!', type: 'wrong' });
       setCombo(0);
       const newLives = lives - 1;
       setLives(newLives);
@@ -180,8 +180,9 @@ export const ModePropertyMatch: React.FC<Props> = ({ user, onBackToMenu, onAddSc
 
       {/* Main Board */}
       <div className="bg-white/95 dark:bg-black border-3 border-slate-900 dark:border-zinc-800 rounded-3xl p-5 shadow-[6px_6px_0px_#1e293b] dark:shadow-[6px_6px_0px_#27272a] space-y-4">
-        <div className="bg-blue-100 dark:bg-cyan-950/70 border-2 border-slate-900 dark:border-cyan-800 p-2.5 rounded-xl text-xs font-bold text-blue-900 dark:text-cyan-200 text-center shadow-xs">
-          🔗 แตะเลือกสัญลักษณ์ธาตุทางซ้าย แล้วแตะคุณสมบัติที่ตรงกันทางขวา!
+        <div className="bg-blue-100 dark:bg-cyan-950/70 border-2 border-slate-900 dark:border-cyan-800 p-2.5 rounded-xl text-xs font-bold text-blue-900 dark:text-cyan-200 text-center shadow-xs flex items-center justify-center gap-1.5">
+          <Link2 className="h-4 w-4 shrink-0" />
+          <span>แตะเลือกสัญลักษณ์ธาตุทางซ้าย แล้วแตะคุณสมบัติที่ตรงกันทางขวา!</span>
         </div>
 
         {/* 2 Columns: Symbols vs Properties */}
@@ -248,13 +249,18 @@ export const ModePropertyMatch: React.FC<Props> = ({ user, onBackToMenu, onAddSc
         {/* Feedback Message */}
         {feedback && (
           <div
-            className={`p-2.5 rounded-xl text-center text-xs font-bold border ${
+            className={`p-2.5 rounded-xl text-center text-xs font-bold border flex items-center justify-center gap-1.5 ${
               feedback.type === 'correct'
                 ? 'bg-emerald-50 dark:bg-emerald-950/80 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
                 : 'bg-rose-50 dark:bg-rose-950/80 border-rose-300 dark:border-rose-700 text-rose-800 dark:text-rose-200'
             }`}
           >
-            {feedback.text}
+            {feedback.type === 'correct' ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+            ) : (
+              <XCircle className="h-4 w-4 shrink-0" />
+            )}
+            <span>{feedback.text}</span>
           </div>
         )}
       </div>
@@ -263,7 +269,9 @@ export const ModePropertyMatch: React.FC<Props> = ({ user, onBackToMenu, onAddSc
       {isGameOver && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 animate-in fade-in">
           <div className="relative w-full max-w-sm rounded-3xl border-3 border-slate-900 dark:border-zinc-800 bg-white dark:bg-black p-6 shadow-2xl text-center space-y-4">
-            <div className="text-5xl">💥</div>
+            <div className="mx-auto inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-100 dark:bg-rose-950/60 border-2 border-rose-500">
+              <Flame className="h-8 w-8 text-rose-500" />
+            </div>
             <h3 className="text-2xl font-black text-rose-600 dark:text-rose-400">GAME OVER</h3>
             <p className="text-sm font-bold text-slate-700 dark:text-slate-200">คะแนนรอบนี้: {score} แต้ม</p>
             <p className="text-xs text-slate-500 dark:text-slate-400">Max Combo: x{maxCombo}</p>

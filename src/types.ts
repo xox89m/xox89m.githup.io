@@ -52,6 +52,7 @@ export interface UserProfile {
   currentStreak?: number;
   achievementsProgress?: Record<string, number>;
   exploredElements?: string[];
+  hasPassword?: boolean;
 }
 
 export interface LeaderboardEntry {
@@ -82,9 +83,26 @@ export interface BattlePlayer {
   avatar: string;
   score: number;
   currentQuestionIndex: number;
-  isReady: boolean;
+  isReady?: boolean;
   finished: boolean;
   combo: number;
+  disconnected?: boolean;
+  level?: number;
+}
+
+export interface WaitingBattlePlayer {
+  queueId: string;
+  userId: string;
+  name: string;
+  avatar: string;
+  level: number;
+  waitingSince: number;
+}
+
+export interface BattleLobbyState {
+  waitingPlayers: WaitingBattlePlayer[];
+  activeBattleCount: number;
+  onlineCount: number;
 }
 
 export interface OnlineUser {
@@ -130,6 +148,9 @@ export interface BattleRoomState {
   questions: BattleQuestion[];
   startTime?: number;
   winnerId?: string | null;
+  isPvP?: boolean;
+  roomCode?: string;
+  opponentLeft?: boolean;
 }
 
 export interface Review {

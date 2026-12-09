@@ -9,8 +9,12 @@ import {
   Zap, 
   ShieldCheck,
   BarChart3,
-  Target
+  Target,
+  Medal,
+  ClipboardList,
+  Lightbulb
 } from 'lucide-react';
+import { PlayerAvatar } from './AppIcons';
 
 interface Props {
   isOpen: boolean;
@@ -55,8 +59,8 @@ export const LeaderboardModal: React.FC<Props> = ({
         {/* Header */}
         <div className="flex items-center justify-between border-b-2 border-slate-900 dark:border-zinc-800 bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 px-5 py-3.5 text-slate-900">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-2xl shadow-sm border-2 border-slate-900">
-              🏆
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-amber-500 shadow-sm border-2 border-slate-900">
+              <Trophy className="h-5 w-5" />
             </div>
             <div>
               <div className="flex items-center gap-1.5">
@@ -97,15 +101,15 @@ export const LeaderboardModal: React.FC<Props> = ({
         {/* Current User Snapshot Card */}
         <div className="bg-amber-50 dark:bg-amber-950/30 p-3.5 border-b border-amber-200 dark:border-zinc-800 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <span className="text-2xl p-1 bg-white dark:bg-zinc-900 rounded-xl border border-amber-200 dark:border-zinc-700 shadow-xs">
-              {currentUser.avatar}
-            </span>
+            <PlayerAvatar avatar={currentUser.avatar} name={currentUser.name} size="md" className="border border-amber-200 dark:border-zinc-700 shadow-xs" />
             <div>
               <div className="text-xs text-amber-950 dark:text-amber-200 font-black flex items-center gap-1">
                 <UserCheck className="h-3.5 w-3.5 text-amber-700 dark:text-amber-400" />
                 <span>คุณ: {currentUser.name}</span>
                 {currentUser.email && (
-                  <ShieldCheck className="h-3 w-3 text-emerald-600 dark:text-emerald-400" title="บัญชี Google ยืนยันแล้ว" />
+                  <span title="บัญชี Google ยืนยันแล้ว" className="inline-flex">
+                    <ShieldCheck className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                  </span>
                 )}
               </div>
               <div className="text-[11px] text-amber-800 dark:text-amber-300/80 font-semibold flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -113,9 +117,15 @@ export const LeaderboardModal: React.FC<Props> = ({
                 <span>•</span>
                 <span>เลเวล {currentUser.level}</span>
                 <span>•</span>
-                <span className="text-emerald-700 dark:text-emerald-400 font-bold">🎯 แม่นยำ {currentUser.accuracy ?? 0}%</span>
+                <span className="inline-flex items-center gap-0.5 text-emerald-700 dark:text-emerald-400 font-bold">
+                  <Target className="w-3 h-3 shrink-0" />
+                  <span>แม่นยำ {currentUser.accuracy ?? 0}%</span>
+                </span>
                 <span>•</span>
-                <span>📝 {currentUser.totalAnswered ?? 0} ข้อ</span>
+                <span className="inline-flex items-center gap-0.5">
+                  <ClipboardList className="w-3 h-3 shrink-0" />
+                  <span>{currentUser.totalAnswered ?? 0} ข้อ</span>
+                </span>
               </div>
             </div>
           </div>
@@ -184,29 +194,32 @@ export const LeaderboardModal: React.FC<Props> = ({
             </div>
 
             {leaderboard.length === 0 ? (
-              <div className="text-center py-8 text-slate-400 text-xs">
-                กำลังโหลดกระดานคะแนนสด...
+              <div className="text-center py-8 px-4 space-y-2 rounded-2xl border-2 border-dashed border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/60">
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border border-amber-300 dark:border-amber-800">
+                  <Trophy className="h-5 w-5" />
+                </div>
+                <div className="text-sm font-black text-slate-800 dark:text-white">
+                  ยังไม่มีผู้เล่นบนกระดานคะแนน
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
+                  กระดานนี้แสดงเฉพาะผู้เล่นจริงเท่านั้น (ไม่มีบอท) เริ่มเล่นเกมหรือสร้างบัญชีเพื่อขึ้นอันดับ 1 คนแรกได้เลย
+                </p>
               </div>
             ) : (
               leaderboard.map((entry, index) => {
                 const isMe = entry.id === currentUser.id;
                 const isTop5 = index < 5;
-                const accuracy = entry.accuracy ?? (entry.id === 'bot-boss-3-1' ? 88 : (entry.wins > 0 ? Math.min(95, 65 + entry.wins * 6) : 0));
-                const totalQuestions = entry.totalAnswered ?? (entry.id === 'bot-boss-3-1' ? 35 : (entry.wins * 8 || 1));
-                let rankBadge = `${index + 1}`;
+                const accuracy = entry.accuracy ?? (entry.wins > 0 ? Math.min(95, 65 + entry.wins * 6) : 0);
+                const totalQuestions = entry.totalAnswered ?? (entry.wins * 8 || 1);
                 let rankColor = 'bg-slate-100 dark:bg-zinc-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-zinc-700';
 
                 if (index === 0) {
-                  rankBadge = '🥇 1';
                   rankColor = 'bg-amber-400 text-amber-950 border-amber-600 shadow-sm';
                 } else if (index === 1) {
-                  rankBadge = '🥈 2';
                   rankColor = 'bg-slate-300 text-slate-900 border-slate-500';
                 } else if (index === 2) {
-                  rankBadge = '🥉 3';
                   rankColor = 'bg-amber-600 text-white border-amber-800';
                 } else if (index < 5) {
-                  rankBadge = `#${index + 1}`;
                   rankColor = 'bg-blue-100 dark:bg-zinc-800 text-blue-900 dark:text-cyan-300 border-blue-300 dark:border-zinc-600 font-black';
                 }
 
@@ -218,7 +231,10 @@ export const LeaderboardModal: React.FC<Props> = ({
                           <Trophy className="w-3.5 h-3.5" />
                           <span>5 อันดับแรกที่มีคะแนนสูงสุด (TOP 5)</span>
                         </span>
-                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">🔴 สดเรียลไทม์</span>
+                        <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">
+                          <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
+                          <span>สดเรียลไทม์</span>
+                        </span>
                       </div>
                     )}
                     {index === 5 && (
@@ -236,19 +252,15 @@ export const LeaderboardModal: React.FC<Props> = ({
                       }`}
                     >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className={`flex h-7 min-w-7 items-center justify-center rounded-xl border px-1.5 text-xs font-black shrink-0 ${rankColor}`}>
-                        {rankBadge}
+                      <div className={`flex h-7 min-w-7 items-center justify-center gap-0.5 rounded-xl border px-1.5 text-xs font-black shrink-0 ${rankColor}`}>
+                        {index < 3 && <Medal className="w-3.5 h-3.5 shrink-0" />}
+                        <span>{index < 3 ? index + 1 : `#${index + 1}`}</span>
                       </div>
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-xl shrink-0">{entry.avatar}</span>
+                        <PlayerAvatar avatar={entry.avatar} name={entry.name} size="sm" />
                         <div className="min-w-0">
                           <div className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1 truncate">
                             <span className="truncate">{entry.name}</span>
-                            {entry.id === 'bot-boss-3-1' && (
-                              <span className="text-[9px] bg-purple-700 text-white font-bold px-1.5 py-0.2 rounded-full shrink-0">
-                                บอส
-                              </span>
-                            )}
                             {isMe && (
                               <span className="text-[9px] bg-blue-600 dark:bg-cyan-500 text-white dark:text-slate-950 font-bold px-1.5 py-0.2 rounded-full shrink-0">
                                 คุณ
@@ -262,11 +274,15 @@ export const LeaderboardModal: React.FC<Props> = ({
                               ชนะ {entry.wins}
                             </span>
                             <span>•</span>
-                            <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                              🎯 แม่น {accuracy}%
+                            <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400 font-bold">
+                              <Target className="w-2.5 h-2.5 shrink-0" />
+                              <span>แม่น {accuracy}%</span>
                             </span>
                             <span>•</span>
-                            <span>📝 {totalQuestions} ข้อ</span>
+                            <span className="inline-flex items-center gap-0.5">
+                              <ClipboardList className="w-2.5 h-2.5 shrink-0" />
+                              <span>{totalQuestions} ข้อ</span>
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -289,6 +305,7 @@ export const LeaderboardModal: React.FC<Props> = ({
                       )}
                     </div>
                   </div>
+                  </React.Fragment>
                 );
               })
             )}
@@ -324,9 +341,7 @@ export const LeaderboardModal: React.FC<Props> = ({
                   >
                     <div className="flex items-center gap-2.5">
                       <div className="relative">
-                        <span className="text-2xl p-1 bg-slate-50 dark:bg-zinc-900 rounded-xl border border-slate-200 dark:border-zinc-700 block">
-                          {onlineUser.avatar}
-                        </span>
+                        <PlayerAvatar avatar={onlineUser.avatar} name={onlineUser.name} size="md" className="border border-slate-200 dark:border-zinc-700" />
                         <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 border-2 border-white dark:border-zinc-900" />
                       </div>
                       <div>
@@ -338,11 +353,14 @@ export const LeaderboardModal: React.FC<Props> = ({
                             </span>
                           )}
                           {onlineUser.email && (
-                            <ShieldCheck className="h-3 w-3 text-blue-600 dark:text-cyan-400" title="Google Verified" />
+                            <span title="Google Verified" className="inline-flex">
+                              <ShieldCheck className="h-3 w-3 text-blue-600 dark:text-cyan-400" />
+                            </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-1 mt-0.5">
-                          <span>{onlineUser.status || 'ออนไลน์ 🟢'}</span>
+                        <div className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-1.5 mt-0.5">
+                          <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+                          <span>{onlineUser.status || 'ออนไลน์'}</span>
                         </div>
                       </div>
                     </div>
@@ -373,8 +391,9 @@ export const LeaderboardModal: React.FC<Props> = ({
 
         {/* Footer */}
         <div className="p-3 border-t border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-black flex items-center justify-between">
-          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-            💡 เล่นควิซและดวล 1v1 เพื่ออัปเดตอันดับแบบสดๆ
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+            <Lightbulb className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+            <span>เล่นควิซและดวล 1v1 เพื่ออัปเดตอันดับแบบสดๆ</span>
           </span>
           <button
             onClick={onClose}

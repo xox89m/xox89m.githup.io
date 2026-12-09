@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { subscribeToAchievementUnlocks, AchievementUnlockEvent } from '../utils/achievementSystem';
 import { RARITY_INFO } from '../data/achievements';
-import { Sparkles, X, Award } from 'lucide-react';
+import { Sparkles, X, Award, Star } from 'lucide-react';
+import { AchievementIcon } from './AppIcons';
 
 export const AchievementUnlockToast: React.FC = () => {
   const [currentQueue, setCurrentQueue] = useState<AchievementUnlockEvent[]>([]);
@@ -40,8 +41,8 @@ export const AchievementUnlockToast: React.FC = () => {
         <div className="absolute -right-8 -top-8 w-24 h-24 bg-amber-400/20 dark:bg-amber-500/10 rounded-full blur-xl pointer-events-none" />
 
         {/* Icon with rarity ring */}
-        <div className={`relative flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl border-2 ${rarity.border} ${rarity.bg} text-2xl shadow-md`}>
-          <span>{achievement.icon}</span>
+        <div className={`relative flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl border-2 ${rarity.border} ${rarity.bg} shadow-md`}>
+          <AchievementIcon icon={achievement.icon} className="h-6 w-6" />
           <div className="absolute -bottom-1.5 -right-1 bg-slate-900 text-amber-300 text-[9px] px-1 py-0.2 rounded-full font-black border border-slate-700 flex items-center gap-0.5">
             <Sparkles className="h-2 w-2 text-amber-400" />
             <span>{rarity.label}</span>
@@ -61,8 +62,9 @@ export const AchievementUnlockToast: React.FC = () => {
             {achievement.description}
           </p>
           <div className="mt-1 flex items-center gap-1.5">
-            <span className="inline-flex items-center text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
-              +{achievement.rewardPoints} แต้มโบนัส! 🌟
+            <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
+              <span>+{achievement.rewardPoints} แต้มโบนัส!</span>
+              <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
             </span>
           </div>
         </div>

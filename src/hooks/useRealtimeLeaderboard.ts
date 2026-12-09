@@ -1,156 +1,161 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { LeaderboardEntry, OnlineUser, LiveScoreEvent, UserProfile } from '../types';
 
-const DEFAULT_LEADERBOARD: LeaderboardEntry[] = [
-  {
-    id: "bot-boss-3-1",
-    name: "บอส3/1",
-    avatar: "👾",
-    totalPoints: 2450,
-    level: 5,
-    wins: 18,
-    rank: 1,
-    accuracy: 94,
-    totalAnswered: 56
-  },
-  {
-    id: "player-taitan-top",
-    name: "ไตตั้น",
-    avatar: "🧑‍🔬",
-    totalPoints: 2180,
-    level: 5,
-    wins: 15,
-    rank: 2,
-    accuracy: 91,
-    totalAnswered: 48
-  },
-  {
-    id: "player-noon-3-1",
-    name: "น้องนุ่น ม.3/1",
-    avatar: "✨",
-    totalPoints: 1820,
-    level: 4,
-    wins: 12,
-    rank: 3,
-    accuracy: 88,
-    totalAnswered: 42
-  },
-  {
-    id: "player-thankun-3-1",
-    name: "แทนคุณ เคมี",
-    avatar: "⚡",
-    totalPoints: 1560,
-    level: 4,
-    wins: 9,
-    rank: 4,
-    accuracy: 84,
-    totalAnswered: 36
-  },
-  {
-    id: "player-fahsai-3-1",
-    name: "ฟ้าใส สายวิทย์",
-    avatar: "🧪",
-    totalPoints: 1390,
-    level: 3,
-    wins: 8,
-    rank: 5,
-    accuracy: 81,
-    totalAnswered: 30
-  }
-];
+const DEFAULT_LEADERBOARD: LeaderboardEntry[] = [];
 
 const DEFAULT_ONLINE: OnlineUser[] = [];
+
+const REMOVED_BOT_IDS = new Set([
+  'bot-boss-3-1',
+  'boss_3_1_id',
+  'player-noon-3-1',
+  'player-thankun-3-1',
+  'player-fahsai-3-1',
+  'player-taitan-top'
+]);
+
+const REMOVED_BOT_NAMES = new Set([
+  'บอส3/1',
+  'บอส',
+  'น้องนุ่น ม.3/1',
+  'น้องอิ่มใจ ม.3/1',
+  'แทนคุณ เคมี',
+  'ฟ้าใส สายวิทย์'
+]);
+
+function normalizeName(name?: string): string {
+  return (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function isRemovedBotEntry(id?: string, name?: string): boolean {
+  const safeId = (id || '').trim().toLowerCase();
+  const safeName = normalizeName(name);
+  if (REMOVED_BOT_IDS.has(safeId) || safeId.startsWith('bot-') || safeId.startsWith('ai-bot')) {
+    return true;
+  }
+  if (REMOVED_BOT_NAMES.has(safeName) || safeName.includes('บอส3/1')) {
+    return true;
+  }
+  return false;
+}
+
+function dedupeLeaderboard(entries: LeaderboardEntry[]): LeaderboardEntry[] {
+  const mapById = new Map<string, LeaderboardEntry>();
+  for (const entry of entries) {
+    if (!entry || !entry.id) continue;
+    if (isRemovedBotEntry(entry.id, entry.name)) continue;
+    const prev = mapById.get(entry.id);
+    if (!prev || entry.totalPoints >= prev.totalPoints) {
+      mapById.set(entry.id, entry);
+    }
+  }
+
+  const sorted = Array.from(mapById.values()).sort((a, b) => {
+    if (b.totalPoints !== a.totalPoints) return b.totalPoints - a.totalPoints;
+    return (b.accuracy || 0) - (a.accuracy || 0);
+  });
+
+  // Enforce unique names so no duplicate usernames appear on the leaderboard
+  const seenNames = new Set<string>();
+  const uniqueList: LeaderboardEntry[] = [];
+  for (const item of sorted) {
+    const norm = normalizeName(item.name);
+    if (!norm || seenNames.has(norm)) continue;
+    seenNames.add(norm);
+    uniqueList.push(item);
+  }
+
+  return uniqueList.map((item, idx) => ({ ...item, rank: idx + 1 }));
+}
+
+function dedupeOnlineUsers(users: OnlineUser[]): OnlineUser[] {
+  const map = new Map<string, OnlineUser>();
+  for (const u of users) {
+    if (!u || !u.id) continue;
+    if (isRemovedBotEntry(u.id, u.name)) continue;
+    const prev = map.get(u.id);
+    if (!prev || (u.lastActive || 0) >= (prev.lastActive || 0)) {
+      map.set(u.id, {
+        ...u,
+        totalPoints: Math.max(u.totalPoints || 0, prev?.totalPoints || 0)
+      });
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => b.totalPoints - a.totalPoints);
+}
 
 export function useRealtimeLeaderboard(user: UserProfile) {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(DEFAULT_LEADERBOARD);
   const [onlineUsers, setOnlineUsers] = useState<OnlineUser[]>(DEFAULT_ONLINE);
   const [latestEvent, setLatestEvent] = useState<LiveScoreEvent | null>(null);
+  const [battleWaitingCount, setBattleWaitingCount] = useState<number>(0);
   const [isConnected, setIsConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Sync user state into leaderboard immediately
+  const buildUserEntry = useCallback((): LeaderboardEntry => ({
+    id: user.id,
+    name: user.name,
+    avatar: user.avatar,
+    totalPoints: user.totalPoints,
+    level: Math.max(1, user.level),
+    wins: user.wins,
+    accuracy: user.accuracy ?? 0,
+    totalAnswered: user.totalAnswered ?? 0
+  }), [user.id, user.name, user.avatar, user.totalPoints, user.level, user.wins, user.accuracy, user.totalAnswered]);
+
+  // Sync current real user into leaderboard when they have points, are registered, or already on board
   useEffect(() => {
     setLeaderboard(prev => {
-      const isUserTaitan = user.name.includes("ไตตั") || user.name.includes("ไตตั้น") || user.id === "google-xox89m97_gmail_com";
-      const filtered = prev.filter(e => e.id !== user.id && (!isUserTaitan || e.id !== "player-taitan-top"));
-      const userEffectivePoints = Math.max(user.totalPoints, (isUserTaitan && user.totalPoints < 100) ? 2180 : user.totalPoints);
-      
-      const userEntry: LeaderboardEntry = {
-        id: user.id,
-        name: user.name,
-        avatar: user.avatar,
-        totalPoints: userEffectivePoints,
-        level: Math.max(user.level, Math.floor(userEffectivePoints / 500) + 1),
-        wins: Math.max(user.wins, isUserTaitan ? 15 : 0),
-        accuracy: user.accuracy ?? (user.wins > 0 ? 80 : (isUserTaitan ? 91 : 75)),
-        totalAnswered: user.totalAnswered ?? (isUserTaitan ? 48 : 0)
-      };
-      const combined = [...filtered, userEntry].sort((a, b) => {
-        if (b.totalPoints !== a.totalPoints) return b.totalPoints - a.totalPoints;
-        return (b.accuracy || 0) - (a.accuracy || 0);
-      });
-      return combined.map((item, idx) => ({ ...item, rank: idx + 1 }));
+      const alreadyOnBoard = prev.some(e => e.id === user.id);
+      const shouldIncludeUser = alreadyOnBoard || user.totalPoints > 0 || !user.isGuest;
+      const others = prev.filter(e => e.id !== user.id && !isRemovedBotEntry(e.id, e.name));
+      if (!shouldIncludeUser) {
+        return dedupeLeaderboard(others);
+      }
+      return dedupeLeaderboard([...others, buildUserEntry()]);
     });
-  }, [user.totalPoints, user.level, user.wins, user.name, user.avatar, user.id, user.accuracy, user.totalAnswered]);
+  }, [user.id, user.name, user.avatar, user.totalPoints, user.level, user.wins, user.accuracy, user.totalAnswered, user.isGuest, buildUserEntry]);
 
-  // Fetch initial leaderboard via REST
+  // Fetch live leaderboard via REST (real players only)
   const fetchLeaderboard = useCallback(async () => {
     try {
       const res = await fetch('/api/leaderboard');
       if (!res.ok) throw new Error('Network response was not ok');
       const data = await res.json();
-      if (data.leaderboard && data.leaderboard.length > 0) {
-        // Ensure user is updated if user has higher points
-        const serverList: LeaderboardEntry[] = data.leaderboard;
+      if (Array.isArray(data.leaderboard)) {
+        const serverList: LeaderboardEntry[] = data.leaderboard.filter(
+          (e: LeaderboardEntry) => !isRemovedBotEntry(e.id, e.name)
+        );
         const exists = serverList.some(e => e.id === user.id);
-        if (!exists) {
-          const userEntry: LeaderboardEntry = {
-            id: user.id,
-            name: user.name,
-            avatar: user.avatar,
-            totalPoints: user.totalPoints,
-            level: user.level,
-            wins: user.wins,
-            accuracy: user.accuracy ?? 0,
-            totalAnswered: user.totalAnswered ?? 0
-          };
-          const combined = [...serverList, userEntry].sort((a, b) => b.totalPoints - a.totalPoints);
-          setLeaderboard(combined.map((item, idx) => ({ ...item, rank: idx + 1 })));
-        } else {
-          setLeaderboard(serverList);
-        }
+        const shouldIncludeUser = exists || user.totalPoints > 0 || !user.isGuest;
+        const merged = shouldIncludeUser
+          ? [...serverList.filter(e => e.id !== user.id), buildUserEntry()]
+          : serverList;
+        setLeaderboard(dedupeLeaderboard(merged));
       }
     } catch {
-      // Keep DEFAULT_LEADERBOARD merged with current user
-      setLeaderboard((prev) => {
-        const existing = prev.filter(e => e.id !== user.id);
-        const userEntry: LeaderboardEntry = {
-          id: user.id,
-          name: user.name,
-          avatar: user.avatar,
-          totalPoints: user.totalPoints,
-          level: user.level,
-          wins: user.wins,
-          accuracy: user.accuracy ?? 0,
-          totalAnswered: user.totalAnswered ?? 0
-        };
-        const combined = [...existing, userEntry].sort((a, b) => b.totalPoints - a.totalPoints);
-        return combined.map((item, idx) => ({ ...item, rank: idx + 1 }));
+      // Offline fallback: keep existing real players without injecting bots
+      setLeaderboard(prev => {
+        const others = prev.filter(e => e.id !== user.id && !isRemovedBotEntry(e.id, e.name));
+        if (user.totalPoints > 0 || !user.isGuest) {
+          return dedupeLeaderboard([...others, buildUserEntry()]);
+        }
+        return dedupeLeaderboard(others);
       });
     }
-  }, [user]);
+  }, [user.id, user.totalPoints, user.isGuest, buildUserEntry]);
 
   const fetchOnlineUsers = useCallback(async () => {
     try {
       const res = await fetch('/api/online-users');
       if (!res.ok) throw new Error('Network response was not ok');
       const data = await res.json();
-      if (data.onlineUsers && data.onlineUsers.length > 0) {
-        setOnlineUsers(data.onlineUsers);
+      if (Array.isArray(data.onlineUsers)) {
+        setOnlineUsers(dedupeOnlineUsers(data.onlineUsers));
       }
     } catch {
-      // Keep default online bots
+      // Keep current real online users
     }
   }, []);
 
@@ -195,7 +200,7 @@ export function useRealtimeLeaderboard(user: UserProfile) {
               level: user.level,
               isGuest: user.isGuest
             },
-            status: 'พร้อมลุยเกมเคมี 🟢'
+            status: 'พร้อมลุยเกมเคมี'
           }));
         };
 
@@ -205,15 +210,22 @@ export function useRealtimeLeaderboard(user: UserProfile) {
             const data = JSON.parse(event.data);
 
             if (data.type === 'init:data') {
-              if (data.leaderboard) setLeaderboard(data.leaderboard);
-              if (data.onlineUsers) setOnlineUsers(data.onlineUsers);
+              if (data.leaderboard) setLeaderboard(dedupeLeaderboard(data.leaderboard));
+              if (data.onlineUsers) setOnlineUsers(dedupeOnlineUsers(data.onlineUsers));
+              if (data.battleLobby && Array.isArray(data.battleLobby.waitingPlayers)) {
+                setBattleWaitingCount(data.battleLobby.waitingPlayers.length);
+              }
             } else if (data.type === 'leaderboard:update') {
-              if (data.leaderboard) setLeaderboard(data.leaderboard);
+              if (data.leaderboard) setLeaderboard(dedupeLeaderboard(data.leaderboard));
               if (data.recentEvent) {
                 setLatestEvent(data.recentEvent);
               }
             } else if (data.type === 'presence:update') {
-              if (data.onlineUsers) setOnlineUsers(data.onlineUsers);
+              if (data.onlineUsers) setOnlineUsers(dedupeOnlineUsers(data.onlineUsers));
+            } else if (data.type === 'battle:lobby') {
+              if (data.lobby && Array.isArray(data.lobby.waitingPlayers)) {
+                setBattleWaitingCount(data.lobby.waitingPlayers.length);
+              }
             }
           } catch (e) {
             console.error('Error parsing live WS message', e);
@@ -290,6 +302,7 @@ export function useRealtimeLeaderboard(user: UserProfile) {
     leaderboard,
     onlineUsers,
     onlineCount: onlineUsers.length,
+    battleWaitingCount,
     latestEvent,
     isConnected,
     fetchLeaderboard,

@@ -129,21 +129,17 @@ export function recordModePlayed(
 }
 
 /**
- * Record battle win & check boss slayer
+ * Record battle win & check 3-win PvP champion achievement
  */
 export function recordBattleWin(
   user: UserProfile,
-  opponentInfo: { id?: string; name?: string },
+  _opponentInfo: { id?: string; name?: string },
   onAddScore?: (points: number, wonMatch?: boolean, combo?: number, gameMode?: string) => void
 ): UserProfile {
   let updated = unlockAchievement(user, 'battle_winner', onAddScore);
 
-  const isBoss = 
-    opponentInfo.id?.includes('bot-boss') || 
-    opponentInfo.name?.includes('บอส') || 
-    opponentInfo.name?.includes('3/1');
-
-  if (isBoss && !(user.unlockedAchievements || []).includes('boss_slayer')) {
+  const totalWins = Math.max(user.wins || 0, 0) + 1;
+  if (totalWins >= 3 && !(updated.unlockedAchievements || []).includes('boss_slayer')) {
     updated = unlockAchievement(updated, 'boss_slayer', onAddScore);
   }
 

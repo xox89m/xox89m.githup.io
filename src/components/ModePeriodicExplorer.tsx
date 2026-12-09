@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { PeriodicElement } from '../types';
+import { PeriodicElement, ElementCategory } from '../types';
 import { ELEMENTS, CATEGORY_INFO, GROUP_NAMES_TH } from '../data/elements';
 import { soundManager } from '../utils/audio';
-import { ArrowLeft, Search, X, BookOpen, Volume2 } from 'lucide-react';
+import { ArrowLeft, Search, X, BookOpen, Volume2, MapPin, Lightbulb } from 'lucide-react';
 import { AtomIllustration } from './AtomIllustration';
+import { CategoryIcon } from './AppIcons';
 
 interface Props {
   onBackToMenu: () => void;
@@ -107,7 +108,7 @@ export const ModePeriodicExplorer: React.FC<Props> = ({ onBackToMenu, onRecordEx
                   : 'bg-slate-100 dark:bg-zinc-900 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-zinc-800'
               }`}
             >
-              <span>{info.emoji}</span>
+              <CategoryIcon category={key as ElementCategory} className="h-3.5 w-3.5 shrink-0" />
               <span>{info.label}</span>
             </button>
           ))}
@@ -181,9 +182,9 @@ export const ModePeriodicExplorer: React.FC<Props> = ({ onBackToMenu, onRecordEx
                   <Volume2 className="h-4 w-4" />
                 </button>
               </div>
-              <div className="inline-block mt-2 px-3 py-0.5 rounded-full text-xs font-bold border border-slate-900 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-slate-900 dark:text-white">
-                {CATEGORY_INFO[selectedElement.category].emoji}{' '}
-                {CATEGORY_INFO[selectedElement.category].label}
+              <div className="inline-flex items-center gap-1.5 mt-2 px-3 py-0.5 rounded-full text-xs font-bold border border-slate-900 dark:border-zinc-600 bg-white dark:bg-zinc-900 text-slate-900 dark:text-white">
+                <CategoryIcon category={selectedElement.category} className="h-3.5 w-3.5 shrink-0" />
+                <span>{CATEGORY_INFO[selectedElement.category].label}</span>
               </div>
             </div>
 
@@ -198,8 +199,9 @@ export const ModePeriodicExplorer: React.FC<Props> = ({ onBackToMenu, onRecordEx
             {/* Details */}
             <div className="space-y-2 text-xs text-slate-700 dark:text-slate-300">
               <div className="bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl p-3 space-y-1">
-                <div className="font-bold text-slate-900 dark:text-white">
-                  📍 ตำแหน่งในตารางธาตุ:
+                <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+                  <span>ตำแหน่งในตารางธาตุ:</span>
                 </div>
                 <div>
                   {GROUP_NAMES_TH[selectedElement.group] || `หมู่ ${selectedElement.group}`} · คาบ {selectedElement.period}
@@ -207,8 +209,9 @@ export const ModePeriodicExplorer: React.FC<Props> = ({ onBackToMenu, onRecordEx
               </div>
 
               <div className="bg-yellow-50 dark:bg-amber-950/40 border border-yellow-200 dark:border-zinc-800 rounded-xl p-3 space-y-1">
-                <div className="font-bold text-yellow-900 dark:text-amber-300">
-                  💡 จุดเด่น & เกร็ดความรู้:
+                <div className="font-bold text-yellow-900 dark:text-amber-300 flex items-center gap-1.5">
+                  <Lightbulb className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                  <span>จุดเด่น & เกร็ดความรู้:</span>
                 </div>
                 <div className="leading-relaxed font-semibold">
                   {selectedElement.trivia}

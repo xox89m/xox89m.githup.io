@@ -18,7 +18,8 @@ import {
   AlertTriangle,
   Sparkles,
   Gauge,
-  Timer
+  Timer,
+  Globe
 } from 'lucide-react';
 
 interface Props {
@@ -70,11 +71,11 @@ export const ModeRocket: React.FC<Props> = ({
   useEffect(() => {
     if (onUpdateStatus) {
       if (gameState === 'flying') {
-        onUpdateStatus('กำลังขับยานจรวดไปดวงจันทร์ 🚀🌕');
+        onUpdateStatus('กำลังขับยานจรวดไปดวงจันทร์');
       } else if (gameState === 'landed') {
-        onUpdateStatus('ยานลงจอดบนดวงจันทร์สำเร็จ! 🏆🌕');
+        onUpdateStatus('ยานลงจอดบนดวงจันทร์สำเร็จ!');
       } else {
-        onUpdateStatus('พร้อมบินสู่ดวงจันทร์ 🚀');
+        onUpdateStatus('พร้อมบินสู่ดวงจันทร์');
       }
     }
   }, [gameState, onUpdateStatus]);
@@ -397,7 +398,7 @@ export const ModeRocket: React.FC<Props> = ({
     });
 
     // Submit score to real-time database
-    onAddScore(finalScore, true, maxCombo, 'จรวดไปดวงจันทร์ 🚀🌕');
+    onAddScore(finalScore, true, maxCombo, 'จรวดไปดวงจันทร์');
   };
 
   // Distance covered calculation
@@ -420,7 +421,7 @@ export const ModeRocket: React.FC<Props> = ({
         </button>
 
         <div className="flex items-center gap-2">
-          <span className="text-xl">🚀</span>
+          <Rocket className="h-5 w-5 text-orange-500 shrink-0" />
           <h1 className="text-base font-black text-slate-900 dark:text-white">
             ภารกิจจรวดไปดวงจันทร์
           </h1>
@@ -448,9 +449,11 @@ export const ModeRocket: React.FC<Props> = ({
           <div className="absolute inset-0 opacity-20 pointer-events-none bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:16px_16px]" />
           
           <div className="relative z-10 space-y-3 pt-2">
-            <div className="relative inline-block">
-              <div className="text-6xl animate-bounce">🚀</div>
-              <div className="absolute -top-1 -right-4 text-3xl animate-pulse">🌕</div>
+            <div className="relative inline-flex items-center justify-center h-20 w-20 rounded-3xl bg-amber-400/15 border-2 border-amber-400/40">
+              <Rocket className="h-11 w-11 text-amber-400 animate-bounce" />
+              <div className="absolute -top-2 -right-3 h-9 w-9 rounded-full bg-indigo-900 border border-amber-300/60 flex items-center justify-center animate-pulse">
+                <Moon className="h-5 w-5 text-amber-200" />
+              </div>
             </div>
             
             <h2 className="text-2xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400">
@@ -465,8 +468,8 @@ export const ModeRocket: React.FC<Props> = ({
           {/* RULES HIGHLIGHT CARD */}
           <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-3 text-left max-w-lg mx-auto">
             <div className="p-3.5 rounded-2xl bg-emerald-950/60 border-2 border-emerald-500/60 flex items-start gap-3">
-              <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-300 shrink-0 text-lg">
-                ⚡
+              <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-300 shrink-0">
+                <Zap className="h-5 w-5" />
               </div>
               <div>
                 <div className="text-xs font-black text-emerald-300">ตอบถูก = เร่งสปีด +3 วิ!</div>
@@ -477,8 +480,8 @@ export const ModeRocket: React.FC<Props> = ({
             </div>
 
             <div className="p-3.5 rounded-2xl bg-rose-950/60 border-2 border-rose-500/60 flex items-start gap-3">
-              <div className="p-2 rounded-xl bg-rose-500/20 text-rose-300 shrink-0 text-lg">
-                ⚠️
+              <div className="p-2 rounded-xl bg-rose-500/20 text-rose-300 shrink-0">
+                <AlertTriangle className="h-5 w-5" />
               </div>
               <div>
                 <div className="text-xs font-black text-rose-300">ตอบผิด / หมดเวลา = ช้าลง 3 วิ!</div>
@@ -541,10 +544,16 @@ export const ModeRocket: React.FC<Props> = ({
                   <Timer className="h-4 w-4" />
                   <span>เวลาบิน: {flightTimeRemaining} วินาที</span>
                   {thrustEffect === 'boost' && (
-                    <span className="text-emerald-400 font-black text-xs animate-bounce">+3s 🚀</span>
+                    <span className="inline-flex items-center gap-0.5 text-emerald-400 font-black text-xs animate-bounce">
+                      <span>+3s</span>
+                      <Rocket className="h-3.5 w-3.5" />
+                    </span>
                   )}
                   {thrustEffect === 'slow' && (
-                    <span className="text-rose-400 font-black text-xs animate-bounce">-3s ⚠️</span>
+                    <span className="inline-flex items-center gap-0.5 text-rose-400 font-black text-xs animate-bounce">
+                      <span>-3s</span>
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                    </span>
                   )}
                 </div>
               </div>
@@ -566,13 +575,15 @@ export const ModeRocket: React.FC<Props> = ({
             <div className="relative z-10 bg-slate-950/80 p-3 rounded-2xl border border-slate-800 space-y-2">
               <div className="flex items-center justify-between text-[11px] text-slate-400 font-bold px-1">
                 <span className="flex items-center gap-1 text-blue-400">
-                  <span>🌍 โลก</span>
+                  <Globe className="h-3.5 w-3.5 shrink-0" />
+                  <span>โลก</span>
                 </span>
                 <span className="text-amber-300 font-black">
                   พิชิตระยะทาง: {distanceCoveredKm.toLocaleString()} / {TOTAL_DISTANCE_KM.toLocaleString()} กม. ({progressPercent}%)
                 </span>
                 <span className="flex items-center gap-1 text-amber-300">
-                  <span>🌕 ดวงจันทร์</span>
+                  <Moon className="h-3.5 w-3.5 shrink-0" />
+                  <span>ดวงจันทร์</span>
                 </span>
               </div>
 
@@ -585,12 +596,10 @@ export const ModeRocket: React.FC<Props> = ({
 
                 {/* Animated rocket marker on the progress bar */}
                 <div 
-                  className="absolute top-1/2 -translate-y-1/2 transition-all duration-500 ease-out flex items-center text-lg"
+                  className="absolute top-1/2 -translate-y-1/2 transition-all duration-500 ease-out flex items-center"
                   style={{ left: `calc(${Math.min(92, Math.max(3, progressPercent))}% - 12px)` }}
                 >
-                  <span className={`inline-block transform -rotate-45 ${thrustEffect === 'boost' ? 'scale-125' : ''}`}>
-                    🚀
-                  </span>
+                  <Rocket className={`h-5 w-5 text-amber-300 transform rotate-45 transition-transform ${thrustEffect === 'boost' ? 'scale-125' : ''}`} />
                 </div>
               </div>
             </div>
@@ -691,8 +700,12 @@ export const ModeRocket: React.FC<Props> = ({
                     ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-500 text-emerald-900 dark:text-emerald-200'
                     : 'bg-rose-50 dark:bg-rose-950/40 border-rose-500 text-rose-900 dark:text-rose-200'
                 }`}>
-                  <div className="text-base shrink-0">
-                    {selectedOption === questions[currentQuestionIndex].correctIndex ? '🚀' : '⚠️'}
+                  <div className="shrink-0 pt-0.5">
+                    {selectedOption === questions[currentQuestionIndex].correctIndex ? (
+                      <Rocket className="h-5 w-5 text-emerald-500" />
+                    ) : (
+                      <AlertTriangle className="h-5 w-5 text-rose-500" />
+                    )}
                   </div>
                   <div>
                     <div className="font-black text-xs mb-0.5">
@@ -714,7 +727,10 @@ export const ModeRocket: React.FC<Props> = ({
       {/* LANDED VICTORY MODAL / SCREEN */}
       {gameState === 'landed' && (
         <div className="bg-gradient-to-b from-indigo-950 via-slate-900 to-black text-white p-6 sm:p-8 rounded-3xl border-2 border-slate-900 dark:border-zinc-800 shadow-[6px_6px_0px_#1e293b] text-center space-y-5">
-          <div className="text-6xl animate-bounce">🌕🚀</div>
+          <div className="inline-flex items-center justify-center gap-3 p-4 rounded-3xl bg-amber-400/15 border-2 border-amber-400/40 animate-bounce">
+            <Moon className="h-10 w-10 text-amber-200" />
+            <Rocket className="h-10 w-10 text-amber-400" />
+          </div>
 
           <div className="space-y-1">
             <span className="bg-emerald-500 text-slate-950 font-black text-xs px-3 py-1 rounded-full uppercase tracking-wider">
@@ -774,7 +790,10 @@ export const ModeRocket: React.FC<Props> = ({
       {/* CRASHED / TIMEOUT SCREEN */}
       {gameState === 'crashed' && (
         <div className="bg-slate-900 text-white p-6 sm:p-8 rounded-3xl border-2 border-slate-900 dark:border-zinc-800 shadow-[6px_6px_0px_#1e293b] text-center space-y-5">
-          <div className="text-6xl animate-pulse">💥🛸</div>
+          <div className="inline-flex items-center justify-center gap-2 p-4 rounded-3xl bg-rose-500/20 border-2 border-rose-500/40 animate-pulse">
+            <AlertTriangle className="h-10 w-10 text-rose-400" />
+            <Flame className="h-10 w-10 text-orange-400" />
+          </div>
 
           <div className="space-y-1">
             <span className="bg-rose-600 text-white font-black text-xs px-3 py-1 rounded-full uppercase tracking-wider">

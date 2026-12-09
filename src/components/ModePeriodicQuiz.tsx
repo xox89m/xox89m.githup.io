@@ -15,7 +15,8 @@ import {
   Trophy, 
   Zap, 
   ChevronLeft,
-  BookOpen
+  BookOpen,
+  Brain
 } from 'lucide-react';
 
 interface Props {
@@ -55,9 +56,9 @@ export const ModePeriodicQuiz: React.FC<Props> = ({
   useEffect(() => {
     if (onUpdateStatus) {
       if (gameState === 'playing') {
-        onUpdateStatus('กำลังทำควิซตารางธาตุ 🧠');
+        onUpdateStatus('กำลังทำควิซตารางธาตุ');
       } else {
-        onUpdateStatus('พร้อมลุยเกมเคมี 🟢');
+        onUpdateStatus('พร้อมลุยเกมเคมี');
       }
     }
   }, [gameState, onUpdateStatus]);
@@ -344,8 +345,8 @@ export const ModePeriodicQuiz: React.FC<Props> = ({
       {gameState === 'lobby' && (
         <div className="bg-white dark:bg-black border-2 border-slate-900 dark:border-zinc-800 rounded-3xl p-5 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#27272a] space-y-5 transition-colors">
           <div className="text-center space-y-2">
-            <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-3xl shadow-md border-2 border-slate-900 dark:border-slate-700">
-              🧠
+            <div className="inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white shadow-md border-2 border-slate-900 dark:border-slate-700">
+              <Brain className="h-8 w-8 text-white" />
             </div>
             <h3 className="text-xl font-black text-slate-900 dark:text-white">
               โหมดตอบคำถามตารางธาตุ
@@ -556,8 +557,8 @@ export const ModePeriodicQuiz: React.FC<Props> = ({
       {/* RESULT STATE */}
       {gameState === 'result' && (
         <div className="bg-white dark:bg-black border-2 border-slate-900 dark:border-zinc-800 rounded-3xl p-6 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#27272a] space-y-5 text-center transition-colors">
-          <div className="inline-flex h-20 w-20 items-center justify-center rounded-3xl bg-amber-100 dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 text-4xl shadow-md">
-            🏆
+          <div className="inline-flex h-20 w-20 items-center justify-center rounded-3xl bg-amber-100 dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 shadow-md">
+            <Trophy className="h-10 w-10 text-amber-500" />
           </div>
 
           <div>
@@ -565,7 +566,7 @@ export const ModePeriodicQuiz: React.FC<Props> = ({
               ผลการทดสอบเคมี
             </span>
             <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-0.5">
-              {correctCount === questions.length ? 'ยอดเยี่ยมระดับโอลิมปิก! 🎉' : correctCount >= questions.length * 0.7 ? 'ทำได้ดีมาก ผ่านเกณฑ์! 👏' : 'ฝึกฝนเพิ่มเติมอีกนิด สู้ๆ! 💪'}
+              {correctCount === questions.length ? 'ยอดเยี่ยมระดับโอลิมปิก!' : correctCount >= questions.length * 0.7 ? 'ทำได้ดีมาก ผ่านเกณฑ์!' : 'ฝึกฝนเพิ่มเติมอีกนิด สู้ๆ!'}
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               คะแนนถูกบันทึกและส่งขึ้นกระดานคะแนนสดเรียลไทม์แล้ว

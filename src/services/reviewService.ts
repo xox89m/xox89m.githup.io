@@ -8,26 +8,22 @@ const LOCAL_REVIEWS_STORAGE_KEY = 'chem_game_reviews_cache';
 // Curated default community reviews so initial state is welcoming and informative
 export const DEFAULT_COMMUNITY_REVIEWS: Review[] = [
   {
-    id: 'seed-1',
-    userId: 'boss_3_1_id',
-    userName: 'บอส3/1 👾',
-    userAvatar: '👾',
-    rating: 5,
-    comment: 'ข้าคือบอส3/1! ใครคิดว่าแม่นตารางธาตุแน่จริงมาท้าดวล 1v1 ในห้องประลองได้เลย!',
-    timestamp: new Date(Date.now() - 3600000 * 4).toISOString(),
-    createdAt: new Date(Date.now() - 3600000 * 4).toISOString()
-  },
-  {
     id: 'seed-4',
     userId: 'somsri_teacher',
-    userName: 'คุณครูสมศรีเคมี 📚',
-    userAvatar: '👩‍🏫',
+    userName: 'คุณครูสมศรีเคมี',
+    userAvatar: 'graduation',
     rating: 5,
     comment: 'นำไปใช้เป็นสื่อการสอนในห้องเรียนได้ดีเยี่ยม นักเรียนแย่งกันตอบและสนใจวิชาเคมีมากขึ้นเยอะเลยค่ะ',
     timestamp: new Date(Date.now() - 3600000 * 48).toISOString(),
     createdAt: new Date(Date.now() - 3600000 * 48).toISOString()
   }
 ];
+
+function isBotReview(rev: Review): boolean {
+  const uid = (rev.userId || '').toLowerCase();
+  const uname = (rev.userName || '').toLowerCase();
+  return uid === 'boss_3_1_id' || uid.startsWith('bot-') || uname.includes('บอส3/1');
+}
 
 export function calculateReviewStats(reviews: Review[]): ReviewStats {
   if (!reviews || reviews.length === 0) {
@@ -66,7 +62,8 @@ export function getLocalCachedReviews(): Review[] {
     if (!raw) return DEFAULT_COMMUNITY_REVIEWS;
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
+      const cleaned = parsed.filter((r: Review) => !isBotReview(r));
+      if (cleaned.length > 0) return cleaned;
     }
   } catch (err) {
     console.warn('Failed to parse local cached reviews', err);
@@ -100,7 +97,7 @@ export async function submitGameReview(data: {
   const sanitizedComment = (data.comment || '').trim().slice(0, 1000);
   const sanitizedUserId = (data.userId || `guest_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`).slice(0, 128);
   const sanitizedUserName = (data.userName || 'ผู้เล่นทั่วไป').trim().slice(0, 100);
-  const sanitizedUserAvatar = (data.userAvatar || '⭐').slice(0, 64);
+  const sanitizedUserAvatar = (data.userAvatar || 'star').slice(0, 64);
   const nowIso = new Date().toISOString();
 
   // Create clean Firestore document ID
@@ -167,16 +164,19 @@ export function subscribeToGameReviews(
         const firestoreReviews: Review[] = [];
         snapshot.forEach((docSnap) => {
           const d = docSnap.data();
-          firestoreReviews.push({
+          const item: Review = {
             id: docSnap.id,
             userId: d.userId || 'guest',
             userName: d.userName || 'ผู้เล่นทั่วไป',
-            userAvatar: d.userAvatar || '⭐',
+            userAvatar: d.userAvatar || 'star',
             rating: typeof d.rating === 'number' ? d.rating : 5,
             comment: d.comment || '',
             timestamp: d.timestamp || d.createdAt || new Date().toISOString(),
             createdAt: d.createdAt || d.timestamp || new Date().toISOString()
-          });
+          };
+          if (!isBotReview(item)) {
+            firestoreReviews.push(item);
+          }
         });
 
         // Sort newest first

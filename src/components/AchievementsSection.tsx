@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { UserProfile, Achievement } from '../types';
 import { ALL_ACHIEVEMENTS, RARITY_INFO } from '../data/achievements';
-import { Award, Check, Lock, Sparkles, Trophy, Zap, Shield, Star, BookOpen, Layers } from 'lucide-react';
+import { Award, Check, Lock, Sparkles, Trophy, Zap, Shield, Star, BookOpen, Layers, HelpCircle, Swords, LayoutGrid, Link2 } from 'lucide-react';
 import { soundManager } from '../utils/audio';
+import { AchievementIcon } from './AppIcons';
 
 interface Props {
   user: UserProfile;
@@ -80,11 +81,12 @@ export const AchievementsSection: React.FC<Props> = ({
     }
 
     if (ach.id === 'boss_slayer') {
+      const current = isUnlocked ? 3 : Math.min(3, user.wins || 0);
       return {
-        current: isUnlocked ? 1 : 0,
-        max: 1,
-        text: isUnlocked ? 'พิชิตบอส 3/1 สำเร็จแล้ว!' : 'เอาชนะบอส 3/1 ในโหมดแบทเทิลดวลสด',
-        percent: isUnlocked ? 100 : 0
+        current,
+        max: 3,
+        text: isUnlocked ? 'คว้าแชมป์ดวลสด 1v1 ครบ 3 สมัยแล้ว!' : `ชนะผู้เล่นจริง: ${current}/3 ครั้ง`,
+        percent: Math.min(100, Math.round((current / 3) * 100))
       };
     }
 
@@ -147,11 +149,11 @@ export const AchievementsSection: React.FC<Props> = ({
   };
 
   const modeChecklist = [
-    { key: 'quiz', label: 'ตอบคำถาม', icon: '❓' },
-    { key: 'battle', label: 'ดวล 1v1', icon: '⚔️' },
-    { key: 'grid', label: 'จัดเรียงตาราง', icon: '🧩' },
-    { key: 'match', label: 'จับคู่คุณสมบัติ', icon: '🔗' },
-    { key: 'explorer', label: 'สารานุกรม', icon: '📖' }
+    { key: 'quiz', label: 'ตอบคำถาม', icon: HelpCircle },
+    { key: 'battle', label: 'ดวล 1v1', icon: Swords },
+    { key: 'grid', label: 'จัดเรียงตาราง', icon: LayoutGrid },
+    { key: 'match', label: 'จับคู่คุณสมบัติ', icon: Link2 },
+    { key: 'explorer', label: 'สารานุกรม', icon: BookOpen }
   ];
 
   return (
@@ -160,8 +162,8 @@ export const AchievementsSection: React.FC<Props> = ({
       <div className="rounded-2xl border-2 border-slate-900 dark:border-zinc-800 bg-gradient-to-br from-amber-400/20 via-yellow-400/10 to-amber-500/20 dark:from-amber-950/40 dark:via-zinc-900 dark:to-zinc-900 p-4 shadow-[3px_3px_0px_#1e293b] dark:shadow-[3px_3px_0px_#27272a] space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-400 text-slate-950 text-xl border-2 border-slate-900 shadow-xs">
-              🏆
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-400 text-slate-950 border-2 border-slate-900 shadow-xs">
+              <Trophy className="h-5 w-5" />
             </div>
             <div>
               <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-1.5">
@@ -209,13 +211,13 @@ export const AchievementsSection: React.FC<Props> = ({
               <span
                 key={ach.id}
                 title={`${ach.title} - ${ach.description} (${isUnlocked ? 'ปลดล็อกแล้ว' : 'ยังไม่ปลดล็อก'})`}
-                className={`inline-flex items-center justify-center h-7 w-7 rounded-lg text-sm border shrink-0 transition-transform ${
+                className={`inline-flex items-center justify-center h-7 w-7 rounded-lg border shrink-0 transition-transform ${
                   isUnlocked
                     ? 'bg-amber-100 dark:bg-amber-950/70 border-amber-400 dark:border-amber-600 text-amber-950 shadow-xs'
                     : 'bg-slate-100 dark:bg-zinc-800 border-slate-300 dark:border-zinc-700 opacity-30 grayscale'
                 }`}
               >
-                {ach.icon}
+                <AchievementIcon icon={ach.icon} className="h-4 w-4" />
               </span>
             );
           })}
@@ -297,7 +299,7 @@ export const AchievementsSection: React.FC<Props> = ({
                       : 'border-slate-300 dark:border-zinc-800 bg-slate-100 dark:bg-zinc-900 opacity-60'
                   }`}
                 >
-                  <span>{ach.icon}</span>
+                  <AchievementIcon icon={ach.icon} className="h-6 w-6" />
                   {!isUnlocked ? (
                     <div className="absolute -bottom-1 -right-1 bg-slate-800 text-slate-200 rounded-full p-0.5 text-[9px] border border-slate-600">
                       <Lock className="h-2.5 w-2.5" />
@@ -335,6 +337,7 @@ export const AchievementsSection: React.FC<Props> = ({
                     <div className="mt-2 flex flex-wrap gap-1">
                       {modeChecklist.map(m => {
                         const hasPlayed = (user.modesPlayed || []).includes(m.key);
+                        const ModeIcon = m.icon;
                         return (
                           <span
                             key={m.key}
@@ -344,7 +347,7 @@ export const AchievementsSection: React.FC<Props> = ({
                                 : 'bg-slate-100 dark:bg-zinc-900 border-slate-200 dark:border-zinc-800 text-slate-400 dark:text-slate-500'
                             }`}
                           >
-                            <span>{m.icon}</span>
+                            <ModeIcon className="h-3 w-3 shrink-0" />
                             <span>{m.label}</span>
                             {hasPlayed ? <Check className="h-2.5 w-2.5 text-emerald-600" /> : <span className="text-[8px]">○</span>}
                           </span>

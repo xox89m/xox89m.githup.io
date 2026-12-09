@@ -4,7 +4,21 @@ import { ELEMENTS, CATEGORY_INFO, LEVEL1_GROUP_PROGRESSION, TUTORIAL_CONFIG } fr
 import confetti from 'canvas-confetti';
 import { soundManager } from '../utils/audio';
 import { trackAnswerEvent } from '../services/analytics';
-import { ArrowLeft, Compass, Search, Sparkles, Heart, RefreshCw } from 'lucide-react';
+import {
+  ArrowLeft,
+  Compass,
+  Search,
+  Sparkles,
+  Heart,
+  RefreshCw,
+  Lightbulb,
+  CheckCircle2,
+  XCircle,
+  Pointer,
+  PartyPopper,
+  Rocket,
+  Flame
+} from 'lucide-react';
 import { AtomIllustration } from './AtomIllustration';
 
 interface Props {
@@ -97,7 +111,7 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
   const handleSlotClick = (expectedSymbol: string) => {
     if (!selectedTraySymbol) {
       soundManager.playClick();
-      setFeedback({ text: '💡 แตะเลือกการ์ดธาตุด้านล่างก่อน แล้วแตะช่องว่าง!', type: 'info' });
+      setFeedback({ text: 'แตะเลือกการ์ดธาตุด้านล่างก่อน แล้วแตะช่องว่าง!', type: 'info' });
       return;
     }
 
@@ -151,7 +165,7 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
     onAddScore(points, false, newCombo);
     onRecordGridPlacement?.();
 
-    setFeedback({ text: `✅ ถูกต้อง! +${points} แต้ม`, type: 'correct' });
+    setFeedback({ text: `ถูกต้อง! +${points} แต้ม`, type: 'correct' });
 
     const roundFinished = newPlaced.length >= missingSymbols.length;
     setIsRoundClear(roundFinished);
@@ -167,7 +181,7 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
 
   const handleWrongPlacement = () => {
     soundManager.playWrong();
-    setFeedback({ text: '❌ ยังไม่ถูกต้อง ลองดูหมู่และคาบอีกครั้ง!', type: 'wrong' });
+    setFeedback({ text: 'ยังไม่ถูกต้อง ลองดูหมู่และคาบอีกครั้ง!', type: 'wrong' });
     setSelectedTraySymbol(null);
 
     if (!isTutorial) {
@@ -190,7 +204,7 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
     if (remaining.length === 0) return;
     const el = ELEMENTS.find(e => e.symbol === remaining[0]);
     if (el) {
-      setFeedback({ text: `🧭 Locator: ธาตุนี้อยู่หมู่ ${el.group}`, type: 'info' });
+      setFeedback({ text: `Locator: ธาตุนี้อยู่หมู่ ${el.group}`, type: 'info' });
     }
   };
 
@@ -200,7 +214,7 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
     if (remaining.length === 0) return;
     const el = ELEMENTS.find(e => e.symbol === remaining[0]);
     if (el) {
-      setFeedback({ text: `🔎 Scanner: ธาตุนี้อยู่คาบที่ ${el.period}`, type: 'info' });
+      setFeedback({ text: `Scanner: ธาตุนี้อยู่คาบที่ ${el.period}`, type: 'info' });
     }
   };
 
@@ -209,7 +223,7 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
     const remaining = missingSymbols.filter(s => !placedSymbols.includes(s));
     if (remaining.length === 0) return;
     setHighlightedSlot(remaining[0]);
-    setFeedback({ text: '✨ Radar: ชี้ช่องเป้าหมายแล้ว!', type: 'info' });
+    setFeedback({ text: 'Radar: ชี้ช่องเป้าหมายแล้ว!', type: 'info' });
     setTimeout(() => setHighlightedSlot(null), 2500);
   };
 
@@ -310,10 +324,15 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
       {/* Main Grid Area */}
       <div className="bg-white/95 dark:bg-black border-3 border-slate-900 dark:border-zinc-800 rounded-3xl p-4 shadow-[6px_6px_0px_#1e293b] dark:shadow-[6px_6px_0px_#27272a] space-y-3">
         {/* Instruction badge */}
-        <div className="bg-yellow-200 dark:bg-yellow-950/70 border-2 border-slate-900 dark:border-yellow-700 p-2.5 rounded-xl text-xs font-bold text-slate-900 dark:text-yellow-200 text-center shadow-xs">
-          {isTutorial
-            ? '👉 แตะการ์ดธาตุด้านล่าง แล้วแตะที่ช่องว่างเพื่อวางให้ตรงตำแหน่ง!'
-            : 'สังเกตหมู่และคาบของธาตุ แล้วแตะเลือกมาวางให้ครบ!'}
+        <div className="bg-yellow-200 dark:bg-yellow-950/70 border-2 border-slate-900 dark:border-yellow-700 p-2.5 rounded-xl text-xs font-bold text-slate-900 dark:text-yellow-200 text-center shadow-xs flex items-center justify-center gap-1.5">
+          {isTutorial ? (
+            <>
+              <Pointer className="h-4 w-4 text-amber-700 dark:text-yellow-300 shrink-0" />
+              <span>แตะการ์ดธาตุด้านล่าง แล้วแตะที่ช่องว่างเพื่อวางให้ตรงตำแหน่ง!</span>
+            </>
+          ) : (
+            <span>สังเกตหมู่และคาบของธาตุ แล้วแตะเลือกมาวางให้ครบ!</span>
+          )}
         </div>
 
         {/* Dynamic Periodic Grid */}
@@ -425,8 +444,9 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
               );
             })}
             {trayCards.length === 0 && (
-              <div className="flex items-center text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                🎉 วางธาตุครบทุกช่องแล้ว!
+              <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                <PartyPopper className="h-4 w-4 shrink-0" />
+                <span>วางธาตุครบทุกช่องแล้ว!</span>
               </div>
             )}
           </div>
@@ -440,7 +460,7 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
               className="flex flex-col items-center justify-center p-2 rounded-xl bg-white dark:bg-zinc-950 hover:bg-slate-50 dark:hover:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-800 shadow-[2px_2px_0px_#1e293b] dark:shadow-[2px_2px_0px_#27272a] text-xs font-bold text-slate-800 dark:text-slate-200 transition active:translate-y-0.5 cursor-pointer"
             >
               <Compass className="h-4 w-4 text-blue-500 mb-0.5" />
-              <span>🧭 Locator</span>
+              <span>Locator</span>
               <span className="text-[9px] text-slate-500 dark:text-slate-400 font-normal">บอกหมู่</span>
             </button>
             <button
@@ -448,7 +468,7 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
               className="flex flex-col items-center justify-center p-2 rounded-xl bg-white dark:bg-zinc-950 hover:bg-slate-50 dark:hover:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-800 shadow-[2px_2px_0px_#1e293b] dark:shadow-[2px_2px_0px_#27272a] text-xs font-bold text-slate-800 dark:text-slate-200 transition active:translate-y-0.5 cursor-pointer"
             >
               <Search className="h-4 w-4 text-emerald-500 mb-0.5" />
-              <span>🔎 Scanner</span>
+              <span>Scanner</span>
               <span className="text-[9px] text-slate-500 dark:text-slate-400 font-normal">บอกคาบ</span>
             </button>
             <button
@@ -456,7 +476,7 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
               className="flex flex-col items-center justify-center p-2 rounded-xl bg-white dark:bg-zinc-950 hover:bg-slate-50 dark:hover:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-800 shadow-[2px_2px_0px_#1e293b] dark:shadow-[2px_2px_0px_#27272a] text-xs font-bold text-slate-800 dark:text-slate-200 transition active:translate-y-0.5 cursor-pointer"
             >
               <Sparkles className="h-4 w-4 text-amber-500 mb-0.5" />
-              <span>✨ Radar</span>
+              <span>Radar</span>
               <span className="text-[9px] text-slate-500 dark:text-slate-400 font-normal">ชี้ตำแหน่ง</span>
             </button>
           </div>
@@ -465,7 +485,7 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
         {/* Feedback Message */}
         {feedback && (
           <div
-            className={`p-2.5 rounded-xl text-center text-xs font-bold border ${
+            className={`p-2.5 rounded-xl text-center text-xs font-bold border flex items-center justify-center gap-1.5 ${
               feedback.type === 'correct'
                 ? 'bg-emerald-50 dark:bg-emerald-950/80 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
                 : feedback.type === 'wrong'
@@ -473,7 +493,14 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
                 : 'bg-blue-50 dark:bg-blue-950/80 border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200'
             }`}
           >
-            {feedback.text}
+            {feedback.type === 'correct' ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+            ) : feedback.type === 'wrong' ? (
+              <XCircle className="h-4 w-4 shrink-0" />
+            ) : (
+              <Lightbulb className="h-4 w-4 shrink-0" />
+            )}
+            <span>{feedback.text}</span>
           </div>
         )}
       </div>
@@ -482,8 +509,8 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
       {activeTrivia && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 animate-in fade-in overflow-y-auto">
           <div className="relative w-full max-w-sm max-h-[90vh] overflow-y-auto rounded-3xl border-3 border-slate-900 dark:border-zinc-700 bg-white dark:bg-zinc-950 p-5 shadow-2xl text-center space-y-3">
-            <div className="inline-block p-2.5 rounded-2xl bg-yellow-100 dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 text-3xl shadow-sm">
-              💡
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-yellow-100 dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 shadow-sm">
+              <Lightbulb className="h-6 w-6 text-amber-500" />
             </div>
             <h3 className="text-xl font-black text-slate-900 dark:text-cyan-200">
               {activeTrivia.nameTH} ({activeTrivia.symbol})
@@ -502,9 +529,10 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
             </div>
             <button
               onClick={handleCloseTrivia}
-              className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 active:scale-98 text-white font-black text-sm shadow-md border-2 border-slate-900 dark:border-zinc-800 cursor-pointer"
+              className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-600 active:scale-98 text-white font-black text-sm shadow-md border-2 border-slate-900 dark:border-zinc-800 cursor-pointer flex items-center justify-center gap-1.5"
             >
-              ลุยต่อเลย! 🚀
+              <span>ลุยต่อเลย!</span>
+              <Rocket className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -514,7 +542,9 @@ export const ModeGridPlacement: React.FC<Props> = ({ user, onBackToMenu, onAddSc
       {isGameOver && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 animate-in fade-in">
           <div className="relative w-full max-w-sm rounded-3xl border-3 border-slate-900 dark:border-zinc-800 bg-white dark:bg-black p-6 shadow-2xl text-center space-y-4">
-            <div className="text-5xl">💥</div>
+            <div className="mx-auto inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-rose-100 dark:bg-rose-950/60 border-2 border-rose-500">
+              <Flame className="h-8 w-8 text-rose-500" />
+            </div>
             <h3 className="text-2xl font-black text-rose-600 dark:text-rose-400">GAME OVER</h3>
             <p className="text-sm font-bold text-slate-700 dark:text-slate-200">คะแนนรอบนี้: {score} แต้ม</p>
             <p className="text-xs text-slate-500 dark:text-slate-400">Max Combo: x{maxCombo}</p>

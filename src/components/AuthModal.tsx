@@ -7,7 +7,6 @@ import {
   Award, 
   User, 
   LogIn, 
-  Mail, 
   ShieldCheck, 
   LogOut, 
   AlertCircle,
@@ -17,7 +16,11 @@ import {
   CheckCircle2,
   ChevronRight,
   Lock,
-  Check
+  Check,
+  KeyRound,
+  Eye,
+  EyeOff,
+  UserPlus
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { soundManager } from '../utils/audio';
@@ -28,33 +31,40 @@ import {
 } from '../services/reviewService';
 import { ALL_ACHIEVEMENTS, RARITY_INFO } from '../data/achievements';
 import { AchievementsSection } from './AchievementsSection';
+import { AVATAR_OPTIONS, PlayerAvatar, AchievementIcon, resolveAvatarOption } from './AppIcons';
+import type { AuthActionResult, UsernameCheckResult } from '../hooks/useAuth';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   user: UserProfile;
+  onRegisterPassword: (username: string, password: string, avatar?: string) => Promise<AuthActionResult>;
+  onLoginPassword: (username: string, password: string) => Promise<AuthActionResult>;
+  onSetPassword: (newPassword: string, currentPassword?: string) => Promise<AuthActionResult>;
+  onCheckUsername: (username: string) => Promise<UsernameCheckResult>;
   onLoginGoogle: (data: { name: string; email: string; avatar?: string; id?: string }) => void;
   onLogout?: () => void;
-  onUpdateProfile: (name: string, avatar: string) => void;
+  onUpdateProfile: (name: string, avatar: string) => Promise<AuthActionResult>;
   initialTab?: 'account' | 'achievements' | 'rating';
   onRecordReview?: () => void;
 }
 
-const AVATARS = ['🧑‍🔬', '👨‍🔬', '👩‍🎓', '🧙‍♂️', '👸', '⚡', '🧪', '⚛️', '🏆', '💎'];
-
-const RATING_LABELS: Record<number, { text: string; emoji: string; color: string }> = {
-  5: { text: 'สุดยอดมาก! ชอบมากที่สุด', emoji: '🌟🌟🌟🌟🌟', color: 'text-amber-500' },
-  4: { text: 'สนุกมาก เล่นเพลิน แนะนำเลย', emoji: '⭐⭐⭐⭐', color: 'text-amber-400' },
-  3: { text: 'สนุกดี เล่นได้เรื่อยๆ', emoji: '⭐⭐⭐', color: 'text-yellow-500' },
-  2: { text: 'พอใช้ อยากให้พัฒนาเพิ่ม', emoji: '⭐⭐', color: 'text-orange-400' },
-  1: { text: 'ควรปรับปรุงเพิ่มเติม', emoji: '⭐', color: 'text-rose-400' }
+const RATING_LABELS: Record<number, { text: string; color: string }> = {
+  5: { text: 'สุดยอดมาก! ชอบมากที่สุด', color: 'text-amber-500' },
+  4: { text: 'สนุกมาก เล่นเพลิน แนะนำเลย', color: 'text-amber-400' },
+  3: { text: 'สนุกดี เล่นได้เรื่อยๆ', color: 'text-yellow-500' },
+  2: { text: 'พอใช้ อยากให้พัฒนาเพิ่ม', color: 'text-orange-400' },
+  1: { text: 'ควรปรับปรุงเพิ่มเติม', color: 'text-rose-400' }
 };
 
 export const AuthModal: React.FC<Props> = ({
   isOpen,
   onClose,
   user,
-  onLoginGoogle,
+  onRegisterPassword,
+  onLoginPassword,
+  onSetPassword,
+  onCheckUsername,
   onLogout,
   onUpdateProfile,
   initialTab = 'account',
@@ -72,11 +82,31 @@ export const AuthModal: React.FC<Props> = ({
   // Profile Form States
   const [nameInput, setNameInput] = useState(user.name);
   const [selectedAvatar, setSelectedAvatar] = useState(user.avatar);
-  const [googleEmailInput, setGoogleEmailInput] = useState(user.email || '');
-  const [googleNameInput, setGoogleNameInput] = useState(user.name.includes('นักทดลอง') ? '' : user.name);
+  const [profileStatus, setProfileStatus] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  // Password Account Auth States
+  const [authSubTab, setAuthSubTab] = useState<'login' | 'register'>('register');
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [regUsername, setRegUsername] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regConfirmPassword, setRegConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const googleBtnRef = useRef<HTMLDivElement>(null);
+  const [authMessage, setAuthMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+
+  // Live username uniqueness indicator for registration
+  const [usernameStatus, setUsernameStatus] = useState<{ checking: boolean; available?: boolean; reason?: string }>({
+    checking: false
+  });
+
+  // Change Password Inline Panel (when already logged into password account)
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const [currentPwdInput, setCurrentPwdInput] = useState('');
+  const [newPwdInput, setNewPwdInput] = useState('');
+  const [confirmNewPwdInput, setConfirmNewPwdInput] = useState('');
+  const [pwdChangeMessage, setPwdChangeMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
   // Selected Achievement Detail Modal
   const [selectedAchievement, setSelectedAchievement] = useState<Achievement | null>(null);
@@ -101,10 +131,16 @@ export const AuthModal: React.FC<Props> = ({
     ratingCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }
   });
 
-  // Sync initialTab whenever modal opens
+  // Sync initialTab and reset transient messages whenever modal opens
   useEffect(() => {
     if (isOpen) {
       setModalTab(initialTab);
+      setAuthMessage(null);
+      setProfileStatus(null);
+      setPwdChangeMessage(null);
+      setShowChangePassword(false);
+      const isDefaultGuest = user.name.startsWith('นักทดลองเคมี_') || user.name.startsWith('นักเคมี #');
+      setRegUsername(isDefaultGuest ? '' : user.name);
     }
   }, [isOpen, initialTab]);
 
@@ -112,7 +148,6 @@ export const AuthModal: React.FC<Props> = ({
   useEffect(() => {
     setNameInput(user.name);
     setSelectedAvatar(user.avatar);
-    setGoogleEmailInput(user.email || '');
     setReviewerName(user.name || (user.isGuest ? 'ผู้เล่นทั่วไป' : 'ผู้เล่นเคมี'));
   }, [user]);
 
@@ -127,89 +162,146 @@ export const AuthModal: React.FC<Props> = ({
     };
   }, []);
 
-  // Attempt to initialize Google Identity Services button if available
+  // Debounced live username uniqueness check during registration
   useEffect(() => {
-    if (!isOpen || !user.isGuest || modalTab !== 'account') return;
-
-    try {
-      const google = (window as unknown as { google?: { accounts?: { id?: { initialize: (cfg: unknown) => void; renderButton: (el: HTMLElement, opts: unknown) => void } } } }).google;
-      if (google?.accounts?.id && googleBtnRef.current) {
-        const clientId = (import.meta as unknown as { env?: { VITE_GOOGLE_CLIENT_ID?: string } }).env?.VITE_GOOGLE_CLIENT_ID || '';
-        if (clientId) {
-          google.accounts.id.initialize({
-            client_id: clientId,
-            callback: (response: { credential: string }) => {
-              try {
-                const base64Url = response.credential.split('.')[1];
-                const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-                const jsonPayload = decodeURIComponent(
-                  atob(base64)
-                    .split('')
-                    .map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-                    .join('')
-                );
-                const decoded = JSON.parse(jsonPayload);
-                onLoginGoogle({
-                  name: decoded.name || decoded.given_name || 'นักเคมี Google',
-                  email: decoded.email,
-                  avatar: decoded.picture || '🧪',
-                  id: `google-${decoded.sub || decoded.email}`
-                });
-                onClose();
-              } catch (e) {
-                console.error('Error decoding Google JWT', e);
-              }
-            }
-          });
-          google.accounts.id.renderButton(googleBtnRef.current, {
-            theme: 'outline',
-            size: 'large',
-            width: '100%',
-            text: 'signin_with',
-            locale: 'th'
-          });
-        }
-      }
-    } catch (e) {
-      console.warn('Google GSI initialization notice:', e);
+    if (!isOpen || modalTab !== 'account' || user.hasPassword || authSubTab !== 'register') {
+      return;
     }
-  }, [isOpen, user.isGuest, modalTab, onLoginGoogle, onClose]);
-
-  if (!isOpen) return null;
-
-  const handleSaveProfile = () => {
-    if (nameInput.trim()) {
-      onUpdateProfile(nameInput.trim(), selectedAvatar);
+    const trimmed = regUsername.trim();
+    if (!trimmed) {
+      setUsernameStatus({ checking: false });
+      return;
     }
-  };
-
-  const handleDirectGoogleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg('');
-
-    const email = googleEmailInput.trim().toLowerCase();
-    if (!email) {
-      setErrorMsg('กรุณากรอกอีเมล Google ของคุณ (เช่น user@gmail.com)');
+    if (trimmed.length < 2) {
+      setUsernameStatus({ checking: false, available: false, reason: 'ชื่อผู้ใช้ต้องมีอย่างน้อย 2 ตัวอักษร' });
       return;
     }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-      setErrorMsg('รูปแบบอีเมลไม่ถูกต้อง กรุณากรอกอีเมลจริง');
+    let cancelled = false;
+    setUsernameStatus({ checking: true });
+    const timer = setTimeout(async () => {
+      const result = await onCheckUsername(trimmed);
+      if (!cancelled) {
+        setUsernameStatus({
+          checking: false,
+          available: result.available,
+          reason: result.reason
+        });
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [regUsername, isOpen, modalTab, user.hasPassword, authSubTab, onCheckUsername]);
+
+  if (!isOpen) return null;
+
+  const handleSaveProfile = async () => {
+    const trimmed = nameInput.trim();
+    if (!trimmed) {
+      setProfileStatus({ type: 'error', text: 'กรุณากรอกชื่อผู้เล่นก่อนบันทึก' });
+      return;
+    }
+    setIsSavingProfile(true);
+    setProfileStatus(null);
+    const res = await onUpdateProfile(trimmed, selectedAvatar);
+    setIsSavingProfile(false);
+    if (res.ok) {
+      soundManager.playCorrect();
+      setProfileStatus({ type: 'success', text: 'บันทึกชื่อและสัญลักษณ์ประจำตัวเรียบร้อยแล้ว' });
+    } else {
+      setProfileStatus({ type: 'error', text: res.error || 'ไม่สามารถเปลี่ยนชื่อได้ กรุณาลองชื่ออื่น' });
+    }
+  };
+
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthMessage(null);
+
+    const cleanName = regUsername.trim();
+    if (cleanName.length < 2 || cleanName.length > 24) {
+      setAuthMessage({ type: 'error', text: 'ชื่อผู้ใช้ต้องมีความยาว 2–24 ตัวอักษร' });
+      return;
+    }
+    if (regPassword.length < 4) {
+      setAuthMessage({ type: 'error', text: 'รหัสผ่านต้องมีความยาวอย่างน้อย 4 ตัวอักษร' });
+      return;
+    }
+    if (regPassword !== regConfirmPassword) {
+      setAuthMessage({ type: 'error', text: 'รหัสผ่านและยืนยันรหัสผ่านไม่ตรงกัน' });
       return;
     }
 
     setIsSubmitting(true);
-
-    const displayName = googleNameInput.trim() || email.split('@')[0];
-    onLoginGoogle({
-      name: displayName,
-      email: email,
-      avatar: selectedAvatar || '🧪',
-      id: `google-${email.replace(/[^a-zA-Z0-9]/g, '_')}`
-    });
-
+    const res = await onRegisterPassword(cleanName, regPassword, selectedAvatar);
     setIsSubmitting(false);
+
+    if (res.ok) {
+      soundManager.playCorrect();
+      setRegPassword('');
+      setRegConfirmPassword('');
+      setAuthMessage({
+        type: 'success',
+        text: `สร้างบัญชี "${cleanName}" และตั้งรหัสผ่านเรียบร้อยแล้ว! สามารถใช้ชื่อและรหัสนี้เข้าสู่ระบบได้ทุกเมื่อ`
+      });
+    } else {
+      setAuthMessage({ type: 'error', text: res.error || 'ไม่สามารถสมัครสมาชิกได้ กรุณาลองใหม่' });
+    }
+  };
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthMessage(null);
+
+    if (!loginUsername.trim() || !loginPassword) {
+      setAuthMessage({ type: 'error', text: 'กรุณากรอกชื่อผู้ใช้และรหัสผ่านให้ครบถ้วน' });
+      return;
+    }
+
+    setIsSubmitting(true);
+    const res = await onLoginPassword(loginUsername.trim(), loginPassword);
+    setIsSubmitting(false);
+
+    if (res.ok && res.user) {
+      soundManager.playVictory();
+      setLoginPassword('');
+      setAuthMessage({
+        type: 'success',
+        text: `ยินดีต้อนรับกลับ, ${res.user.name}! กู้คืนคะแนน ${res.user.totalPoints.toLocaleString()} แต้มเรียบร้อยแล้ว`
+      });
+    } else {
+      setAuthMessage({ type: 'error', text: res.error || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
+    }
+  };
+
+  const handleChangePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdChangeMessage(null);
+
+    if (newPwdInput.length < 4) {
+      setPwdChangeMessage({ type: 'error', text: 'รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร' });
+      return;
+    }
+    if (newPwdInput !== confirmNewPwdInput) {
+      setPwdChangeMessage({ type: 'error', text: 'รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน' });
+      return;
+    }
+
+    setIsSubmitting(true);
+    const res = await onSetPassword(newPwdInput, currentPwdInput);
+    setIsSubmitting(false);
+
+    if (res.ok) {
+      soundManager.playCorrect();
+      setCurrentPwdInput('');
+      setNewPwdInput('');
+      setConfirmNewPwdInput('');
+      setPwdChangeMessage({ type: 'success', text: 'เปลี่ยนรหัสผ่านเรียบร้อยแล้ว' });
+    } else {
+      setPwdChangeMessage({ type: 'error', text: res.error || 'ไม่สามารถเปลี่ยนรหัสผ่านได้' });
+    }
   };
 
   const effectiveRating = hoverRating !== null ? hoverRating : rating;
@@ -227,7 +319,7 @@ export const AuthModal: React.FC<Props> = ({
         comment: comment.trim(),
         userId: user.id || `guest_${Date.now().toString(36)}`,
         userName: reviewerName.trim() || user.name || 'ผู้เล่นทั่วไป',
-        userAvatar: user.avatar || selectedAvatar || '⭐'
+        userAvatar: user.avatar || selectedAvatar || 'star'
       });
 
       // Celebration sound & confetti
@@ -268,26 +360,31 @@ export const AuthModal: React.FC<Props> = ({
         {/* Header Bar */}
         <div className="flex items-center justify-between border-b-2 border-slate-900 dark:border-zinc-800 bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 px-5 py-3.5 text-slate-900 shrink-0">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-2xl shadow-sm border-2 border-slate-900">
-              {selectedAvatar}
-            </div>
+            <PlayerAvatar
+              avatar={selectedAvatar}
+              name={user.name}
+              size="md"
+              className="rounded-2xl shadow-sm border-2 border-slate-900"
+            />
             <div>
               <div className="flex items-center gap-1.5">
                 <h2 className="text-base sm:text-lg font-black tracking-tight">
-                  {modalTab === 'account' ? 'บัญชีผู้เล่น & ล็อคอิน' : 'ให้คะแนนและรีวิวเกม'}
+                  {modalTab === 'account' ? 'บัญชีผู้เล่น & ล็อคอิน' : modalTab === 'achievements' ? 'เหรียญตราความสำเร็จ' : 'ให้คะแนนและรีวิวเกม'}
                 </h2>
-                {!user.isGuest ? (
-                  <span className="bg-blue-600 text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full flex items-center gap-0.5">
-                    <ShieldCheck className="h-2.5 w-2.5" /> Verified
+                {user.hasPassword ? (
+                  <span className="bg-emerald-700 text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full flex items-center gap-0.5">
+                    <ShieldCheck className="h-2.5 w-2.5" /> มีรหัสผ่าน
                   </span>
                 ) : (
-                  <span className="bg-slate-900 text-amber-300 text-[9px] font-bold px-1.5 py-0.2 rounded-full">
-                    {stats.averageRating.toFixed(1)} ★
+                  <span className="inline-flex items-center gap-0.5 bg-slate-900 text-amber-300 text-[9px] font-bold px-1.5 py-0.2 rounded-full">
+                    <span>โหมดทั่วไป</span>
                   </span>
                 )}
               </div>
               <p className="text-xs text-amber-950 font-bold">
-                {user.isGuest ? 'โหมดบุคคลทั่วไป · ส่งคะแนนรีวิวได้ทันที' : `บัญชี: ${user.email}`}
+                {user.hasPassword
+                  ? `ชื่อผู้ใช้: ${user.name} · ล็อคอินกลับรหัสเดิมได้ทุกเมื่อ`
+                  : 'ตั้งรหัสผ่านเพื่อบันทึกคะแนนและชื่อเฉพาะไม่ซ้ำใคร'}
               </p>
             </div>
           </div>
@@ -350,7 +447,7 @@ export const AuthModal: React.FC<Props> = ({
             }`}
           >
             <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-600 dark:text-slate-950 shrink-0" />
-            <span className="truncate">รีวิว ({stats.averageRating.toFixed(1)}★)</span>
+            <span className="truncate">รีวิว ({stats.averageRating.toFixed(1)})</span>
           </button>
         </div>
 
@@ -427,14 +524,14 @@ export const AuthModal: React.FC<Props> = ({
                             : 'border-slate-300 dark:border-zinc-800 bg-slate-100 dark:bg-zinc-900/60 opacity-40 hover:opacity-75'
                         }`}
                       >
-                        <span className="text-xl">{ach.icon}</span>
+                        <AchievementIcon icon={ach.icon} className="h-5 w-5" />
                         {!isUnlocked ? (
-                          <span className="absolute -bottom-1 -right-1 bg-slate-800 text-white rounded-full p-0.5 text-[7px] border border-slate-700">
-                            🔒
+                          <span className="absolute -bottom-1 -right-1 bg-slate-800 text-white rounded-full p-0.5 border border-slate-700">
+                            <Lock className="h-2.5 w-2.5" />
                           </span>
                         ) : (
-                          <span className="absolute -bottom-1 -right-1 bg-emerald-600 text-white rounded-full p-0.5 text-[7px] shadow-xs">
-                            ✓
+                          <span className="absolute -bottom-1 -right-1 bg-emerald-600 text-white rounded-full p-0.5 shadow-xs">
+                            <Check className="h-2.5 w-2.5 stroke-[3]" />
                           </span>
                         )}
                       </button>
@@ -446,16 +543,17 @@ export const AuthModal: React.FC<Props> = ({
               {/* INTEGRATED RATING & REVIEW CALLOUT IN LOGIN TAB */}
               <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-50 to-yellow-50 dark:from-amber-950/30 dark:to-yellow-950/20 border-2 border-amber-300 dark:border-amber-700/60 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
                 <div className="flex items-center gap-2.5 text-center sm:text-left">
-                  <div className="h-9 w-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center text-lg font-black shrink-0 border border-slate-900 shadow-xs">
-                    ⭐
+                  <div className="h-9 w-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 border border-slate-900 shadow-xs">
+                    <Star className="h-5 w-5 fill-slate-950 text-slate-950" />
                   </div>
                   <div>
                     <div className="flex items-center gap-1.5 justify-center sm:justify-start">
                       <span className="text-xs font-black text-slate-900 dark:text-white">
                         ให้คะแนนความพึงพอใจเกมเคมี
                       </span>
-                      <span className="text-[10px] font-black px-1.5 py-0.2 rounded-full bg-slate-900 text-amber-300">
-                        {stats.averageRating.toFixed(1)} ★
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-black px-1.5 py-0.2 rounded-full bg-slate-900 text-amber-300">
+                        <span>{stats.averageRating.toFixed(1)}</span>
+                        <Star className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
                       </span>
                     </div>
                     <p className="text-[10px] font-medium text-slate-600 dark:text-slate-300 mt-0.5">
@@ -493,111 +591,377 @@ export const AuthModal: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Google Sign-in Section */}
-              {user.isGuest || !user.email ? (
+              {/* Username & Password Account Section */}
+              {!user.hasPassword ? (
                 <div className="rounded-2xl border-2 border-blue-600 dark:border-cyan-500 bg-blue-50/90 dark:bg-zinc-900 p-4 space-y-3">
-                  <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-blue-950 dark:text-white">
-                    <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24">
-                      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                      <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                    </svg>
-                    <span>เข้าสู่ระบบด้วยบัญชี Google ของคุณ</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-blue-950 dark:text-white">
+                      <KeyRound className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+                      <span>ระบบบัญชีผู้ใช้ & รหัสผ่าน</span>
+                    </div>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-100 dark:bg-zinc-800 text-blue-800 dark:text-cyan-300">
+                      ชื่อไม่ซ้ำใคร
+                    </span>
                   </div>
 
-                  <p className="text-xs text-blue-900 dark:text-slate-300 leading-relaxed font-medium">
-                    เชื่อมต่อบัญชี Google จริงเพื่อบันทึกคะแนนสะสมถาวร แสดงชื่อจริงของคุณในกระดานคะแนนเรียลไทม์ และแข่งขันกับผู้เล่นคนอื่น
-                  </p>
-
-                  {/* Native GSI Button Target container if available */}
-                  <div ref={googleBtnRef} className="w-full min-h-[40px]" />
-
-                  {/* Direct Google Account Form */}
-                  <form onSubmit={handleDirectGoogleLogin} className="space-y-2.5 pt-1">
-                    <div>
-                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                        อีเมล Google ของคุณ (เช่น user@gmail.com):
-                      </label>
-                      <div className="relative">
-                        <input
-                          type="email"
-                          required
-                          placeholder="ชื่อบัญชี@gmail.com"
-                          value={googleEmailInput}
-                          onChange={e => {
-                            setGoogleEmailInput(e.target.value);
-                            setErrorMsg('');
-                          }}
-                          className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 pl-9 text-xs font-bold text-slate-800 dark:text-slate-100 focus:border-blue-600 dark:focus:border-cyan-400 focus:outline-hidden"
-                        />
-                        <Mail className="h-4 w-4 text-slate-400 absolute left-3 top-2.5" />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                        ชื่อเล่นที่ต้องการแสดง (Display Name):
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="เช่น กานต์ นักเคมี (เว้นว่างไว้จะใช้ชื่ออีเมล)"
-                        value={googleNameInput}
-                        onChange={e => setGoogleNameInput(e.target.value)}
-                        maxLength={25}
-                        className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-100 focus:border-blue-600 dark:focus:border-cyan-400 focus:outline-hidden"
-                      />
-                    </div>
-
-                    {errorMsg && (
-                      <div className="flex items-center gap-1.5 text-xs text-rose-700 dark:text-rose-300 font-bold bg-rose-50 dark:bg-rose-950/60 p-2 rounded-xl border border-rose-200 dark:border-rose-800">
-                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                        <span>{errorMsg}</span>
-                      </div>
-                    )}
-
+                  {/* Sub-tabs: Register / Set Password vs Login Existing Account */}
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white dark:bg-zinc-950 p-1 border border-blue-200 dark:border-zinc-800">
                     <button
-                      type="submit"
-                      disabled={isSubmitting}
-                      className="w-full py-2.5 px-4 bg-blue-600 dark:bg-blue-700 hover:bg-blue-700 dark:hover:bg-blue-600 active:scale-98 text-white font-black rounded-xl shadow-md border-2 border-slate-900 dark:border-zinc-700 transition text-xs flex items-center justify-center gap-2 cursor-pointer"
+                      type="button"
+                      onClick={() => {
+                        soundManager.playClick();
+                        setAuthSubTab('register');
+                        setAuthMessage(null);
+                      }}
+                      className={`py-2 px-2 rounded-lg text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                        authSubTab === 'register'
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
                     >
-                      <LogIn className="h-4 w-4" />
-                      <span>{isSubmitting ? 'กำลังเชื่อมต่อ...' : 'ยืนยันและเข้าสู่ระบบด้วย Google'}</span>
+                      <UserPlus className="h-3.5 w-3.5 shrink-0" />
+                      <span>สมัคร / ตั้งรหัสผ่าน</span>
                     </button>
-                  </form>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundManager.playClick();
+                        setAuthSubTab('login');
+                        setAuthMessage(null);
+                      }}
+                      className={`py-2 px-2 rounded-lg text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                        authSubTab === 'login'
+                          ? 'bg-slate-900 dark:bg-cyan-500 text-white dark:text-slate-950 shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      <LogIn className="h-3.5 w-3.5 shrink-0" />
+                      <span>เข้าสู่ระบบ (รหัสเดิม)</span>
+                    </button>
+                  </div>
+
+                  {authSubTab === 'register' ? (
+                    <form onSubmit={handleRegisterSubmit} className="space-y-2.5">
+                      <p className="text-[11px] text-blue-900 dark:text-slate-300 leading-relaxed font-medium">
+                        ตั้งชื่อผู้ใช้เฉพาะที่ไม่ซ้ำใครพร้อมรหัสผ่าน เพื่อบันทึกคะแนนสะสม {user.totalPoints.toLocaleString()} แต้มและเหรียญรางวัลปัจจุบัน และกลับมาเข้าสู่ระบบได้ทุกเครื่อง
+                      </p>
+
+                      <div>
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                          ชื่อผู้ใช้ (ห้ามซ้ำกับผู้เล่นอื่น):
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          minLength={2}
+                          maxLength={24}
+                          placeholder="ตั้งชื่อเล่นเฉพาะของคุณ เช่น กานต์_เคมี"
+                          value={regUsername}
+                          onChange={(e) => {
+                            setRegUsername(e.target.value);
+                            setAuthMessage(null);
+                          }}
+                          className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-blue-600 dark:focus:border-cyan-400 focus:outline-hidden"
+                        />
+                        {regUsername.trim().length > 0 && (
+                          <div className="mt-1 text-[11px] font-bold flex items-center gap-1">
+                            {usernameStatus.checking ? (
+                              <span className="text-slate-500">กำลังตรวจสอบชื่อซ้ำ...</span>
+                            ) : usernameStatus.available === true ? (
+                              <span className="text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                                <span>ชื่อนี้ใช้ได้ ยังไม่มีใครใช้</span>
+                              </span>
+                            ) : usernameStatus.available === false ? (
+                              <span className="text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                                <span>{usernameStatus.reason || 'ชื่อนี้มีคนใช้แล้ว'}</span>
+                              </span>
+                            ) : null}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                            ตั้งรหัสผ่าน (4 ตัวขึ้นไป):
+                          </label>
+                          <div className="relative">
+                            <input
+                              type={showPassword ? 'text' : 'password'}
+                              required
+                              minLength={4}
+                              maxLength={64}
+                              placeholder="รหัสผ่านของคุณ"
+                              value={regPassword}
+                              onChange={(e) => {
+                                setRegPassword(e.target.value);
+                                setAuthMessage(null);
+                              }}
+                              className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 pr-9 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-blue-600 dark:focus:border-cyan-400 focus:outline-hidden"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowPassword(prev => !prev)}
+                              className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                              aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                            >
+                              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                            ยืนยันรหัสผ่านอีกครั้ง:
+                          </label>
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            minLength={4}
+                            maxLength={64}
+                            placeholder="กรอกรหัสผ่านซ้ำ"
+                            value={regConfirmPassword}
+                            onChange={(e) => {
+                              setRegConfirmPassword(e.target.value);
+                              setAuthMessage(null);
+                            }}
+                            className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-blue-600 dark:focus:border-cyan-400 focus:outline-hidden"
+                          />
+                        </div>
+                      </div>
+
+                      {authMessage && (
+                        <div className={`flex items-center gap-1.5 text-xs font-bold p-2.5 rounded-xl border ${
+                          authMessage.type === 'error'
+                            ? 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800'
+                            : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800'
+                        }`}>
+                          {authMessage.type === 'error' ? (
+                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          <span>{authMessage.text}</span>
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={isSubmitting || usernameStatus.available === false}
+                        className="w-full py-2.5 px-4 bg-blue-600 dark:bg-blue-700 hover:bg-blue-700 dark:hover:bg-blue-600 disabled:opacity-50 active:scale-98 text-white font-black rounded-xl shadow-md border-2 border-slate-900 dark:border-zinc-700 transition text-xs flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <UserPlus className="h-4 w-4" />
+                        <span>{isSubmitting ? 'กำลังสร้างบัญชี...' : 'สมัครสมาชิกและตั้งรหัสผ่าน'}</span>
+                      </button>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleLoginSubmit} className="space-y-2.5">
+                      <p className="text-[11px] text-blue-900 dark:text-slate-300 leading-relaxed font-medium">
+                        เคยตั้งชื่อและรหัสผ่านไว้แล้ว? กรอกข้อมูลเดิมเพื่อเข้าสู่ระบบและกู้คืนคะแนนสะสม เลเวล และเหรียญทั้งหมดทันที
+                      </p>
+
+                      <div>
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                          ชื่อผู้ใช้เดิมของคุณ:
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="กรอกชื่อผู้ใช้ที่เคยสมัครไว้"
+                          value={loginUsername}
+                          onChange={(e) => {
+                            setLoginUsername(e.target.value);
+                            setAuthMessage(null);
+                          }}
+                          className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-blue-600 dark:focus:border-cyan-400 focus:outline-hidden"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                          รหัสผ่าน:
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            placeholder="กรอกรหัสผ่านของคุณ"
+                            value={loginPassword}
+                            onChange={(e) => {
+                              setLoginPassword(e.target.value);
+                              setAuthMessage(null);
+                            }}
+                            className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 pr-9 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-blue-600 dark:focus:border-cyan-400 focus:outline-hidden"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPassword(prev => !prev)}
+                            className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                            aria-label={showPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                          >
+                            {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {authMessage && (
+                        <div className={`flex items-center gap-1.5 text-xs font-bold p-2.5 rounded-xl border ${
+                          authMessage.type === 'error'
+                            ? 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800'
+                            : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800'
+                        }`}>
+                          {authMessage.type === 'error' ? (
+                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          <span>{authMessage.text}</span>
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={isSubmitting}
+                        className="w-full py-2.5 px-4 bg-slate-900 dark:bg-cyan-500 hover:bg-slate-800 dark:hover:bg-cyan-400 disabled:opacity-50 active:scale-98 text-white dark:text-slate-950 font-black rounded-xl shadow-md border-2 border-slate-900 dark:border-cyan-400 transition text-xs flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <LogIn className="h-4 w-4" />
+                        <span>{isSubmitting ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบด้วยรหัสเดิม'}</span>
+                      </button>
+                    </form>
+                  )}
                 </div>
               ) : (
                 <div className="rounded-2xl border-2 border-emerald-500 dark:border-emerald-600 bg-emerald-50 dark:bg-zinc-900 p-4 space-y-3">
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="h-8 w-8 rounded-full bg-emerald-600 text-white flex items-center justify-center font-black text-sm shadow-xs">
-                        ✓
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="h-9 w-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <ShieldCheck className="h-5 w-5" />
                       </div>
-                      <div>
-                        <div className="text-xs font-black text-emerald-950 dark:text-emerald-300 flex items-center gap-1">
-                          <span>เชื่อมต่อกับบัญชี Google เรียบร้อย</span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-emerald-950 dark:text-emerald-300">
+                          บัญชีผู้ใช้ปลอดภัยด้วยรหัสผ่านแล้ว
                         </div>
-                        <div className="text-xs text-emerald-800 dark:text-emerald-400 font-bold font-mono">
-                          {user.email}
+                        <div className="text-xs text-emerald-800 dark:text-emerald-400 font-bold truncate">
+                          ชื่อผู้ใช้เฉพาะของคุณ: {user.name}
                         </div>
                       </div>
                     </div>
 
-                    {onLogout && (
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <button
-                        onClick={onLogout}
-                        className="py-1 px-2.5 rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[11px] font-bold hover:bg-rose-100 dark:hover:bg-rose-900/60 flex items-center gap-1 cursor-pointer transition"
-                        title="ออกจากระบบ Google เพื่อสลับบัญชี"
+                        type="button"
+                        onClick={() => {
+                          soundManager.playClick();
+                          setShowChangePassword(prev => !prev);
+                          setPwdChangeMessage(null);
+                        }}
+                        className="py-1 px-2.5 rounded-lg border border-emerald-400 dark:border-emerald-700 bg-white dark:bg-zinc-800 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold hover:bg-emerald-100 dark:hover:bg-zinc-700 flex items-center gap-1 cursor-pointer transition"
                       >
-                        <LogOut className="h-3 w-3" />
-                        <span>สลับบัญชี</span>
+                        <KeyRound className="h-3 w-3" />
+                        <span>เปลี่ยนรหัส</span>
                       </button>
-                    )}
+                      {onLogout && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundManager.playClick();
+                            onLogout();
+                            setAuthSubTab('login');
+                            setAuthMessage(null);
+                          }}
+                          className="py-1 px-2.5 rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[11px] font-bold hover:bg-rose-100 dark:hover:bg-rose-900/60 flex items-center gap-1 cursor-pointer transition"
+                          title="ออกจากระบบเพื่อสลับบัญชี"
+                        >
+                          <LogOut className="h-3 w-3" />
+                          <span>สลับบัญชี</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="text-[11px] text-emerald-800 dark:text-emerald-300/90 leading-tight">
-                    คะแนนสะสม {user.totalPoints.toLocaleString()} แต้มของคุณถูกบันทึกอย่างปลอดภัยและซิงก์กับกระดานผู้นำเรียลไทม์แล้ว
+                  {authMessage && authMessage.type === 'success' && (
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-300 bg-white/80 dark:bg-emerald-950/50 p-2 rounded-xl border border-emerald-200 dark:border-emerald-800">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      <span>{authMessage.text}</span>
+                    </div>
+                  )}
+
+                  <div className="text-[11px] text-emerald-800 dark:text-emerald-300/90 leading-relaxed">
+                    คะแนนสะสม {user.totalPoints.toLocaleString()} แต้มและเหรียญรางวัลของคุณผูกกับบัญชีนี้แล้ว ใช้ชื่อ <strong>{user.name}</strong> พร้อมรหัสผ่านเพื่อเข้าสู่ระบบเดิมได้ทุกครั้ง
                   </div>
+
+                  {showChangePassword && (
+                    <form onSubmit={handleChangePasswordSubmit} className="pt-2 border-t border-emerald-200 dark:border-zinc-800 space-y-2">
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                          รหัสผ่านเดิม:
+                        </label>
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          placeholder="กรอกรหัสผ่านเดิม"
+                          value={currentPwdInput}
+                          onChange={(e) => setCurrentPwdInput(e.target.value)}
+                          className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-emerald-600 focus:outline-hidden"
+                        />
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                            รหัสผ่านใหม่:
+                          </label>
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            minLength={4}
+                            placeholder="อย่างน้อย 4 ตัวอักษร"
+                            value={newPwdInput}
+                            onChange={(e) => setNewPwdInput(e.target.value)}
+                            className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-emerald-600 focus:outline-hidden"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                            ยืนยันรหัสผ่านใหม่:
+                          </label>
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            required
+                            minLength={4}
+                            placeholder="กรอกรหัสผ่านใหม่อีกครั้ง"
+                            value={confirmNewPwdInput}
+                            onChange={(e) => setConfirmNewPwdInput(e.target.value)}
+                            className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-1.5 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-emerald-600 focus:outline-hidden"
+                          />
+                        </div>
+                      </div>
+
+                      {pwdChangeMessage && (
+                        <div className={`flex items-center gap-1.5 text-xs font-bold p-2 rounded-xl border ${
+                          pwdChangeMessage.type === 'error'
+                            ? 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800'
+                            : 'text-emerald-700 dark:text-emerald-300 bg-emerald-100/70 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800'
+                        }`}>
+                          {pwdChangeMessage.type === 'error' ? (
+                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          <span>{pwdChangeMessage.text}</span>
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={isSubmitting}
+                        className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-xl text-xs transition cursor-pointer"
+                      >
+                        {isSubmitting ? 'กำลังบันทึก...' : 'บันทึกรหัสผ่านใหม่'}
+                      </button>
+                    </form>
+                  )}
                 </div>
               )}
 
@@ -608,16 +972,22 @@ export const AuthModal: React.FC<Props> = ({
                     <User className="h-4 w-4 text-blue-600 dark:text-cyan-400" />
                     ปรับแต่งชื่อ & สัญลักษณ์ในเกม
                   </span>
+                  <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                    ห้ามใช้ชื่อซ้ำกับคนอื่น
+                  </span>
                 </div>
 
                 <div>
                   <label className="text-xs text-slate-600 dark:text-slate-400 font-bold block mb-1">
-                    ชื่อที่ใช้แข่งขัน:
+                    ชื่อที่ใช้แข่งขัน (ไม่ซ้ำกับผู้เล่นอื่น):
                   </label>
                   <input
                     type="text"
                     value={nameInput}
-                    onChange={e => setNameInput(e.target.value)}
+                    onChange={(e) => {
+                      setNameInput(e.target.value);
+                      setProfileStatus(null);
+                    }}
                     maxLength={24}
                     className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-xs font-black text-slate-900 dark:text-slate-100 focus:border-blue-600 dark:focus:border-cyan-400 focus:outline-hidden"
                   />
@@ -628,29 +998,50 @@ export const AuthModal: React.FC<Props> = ({
                     เลือกสัญลักษณ์ประจำตัว (Avatar):
                   </label>
                   <div className="flex flex-wrap gap-2">
-                    {AVATARS.map(av => (
-                      <button
-                        key={av}
-                        type="button"
-                        onClick={() => setSelectedAvatar(av)}
-                        className={`h-9 w-9 rounded-xl text-lg flex items-center justify-center transition border-2 cursor-pointer ${
-                          selectedAvatar === av
-                            ? 'bg-blue-100 dark:bg-cyan-950 border-blue-600 dark:border-cyan-400 scale-110 shadow-[2px_2px_0px_#2563eb] dark:shadow-[2px_2px_0px_#06b6d4]'
-                            : 'bg-white dark:bg-zinc-800 border-slate-300 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-700'
-                        }`}
-                      >
-                        {av}
-                      </button>
-                    ))}
+                    {AVATAR_OPTIONS.map((opt) => {
+                      const IconComp = opt.icon;
+                      const isCurrent = resolveAvatarOption(selectedAvatar).id === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          title={opt.label}
+                          onClick={() => setSelectedAvatar(opt.id)}
+                          className={`h-9 w-9 rounded-xl flex items-center justify-center transition border-2 cursor-pointer ${
+                            isCurrent
+                              ? 'bg-blue-100 dark:bg-cyan-950 border-blue-600 dark:border-cyan-400 scale-110 shadow-[2px_2px_0px_#2563eb] dark:shadow-[2px_2px_0px_#06b6d4]'
+                              : 'bg-white dark:bg-zinc-800 border-slate-300 dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-700'
+                          }`}
+                        >
+                          <IconComp className={`h-5 w-5 ${opt.textClass}`} strokeWidth={2.25} />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
+                {profileStatus && (
+                  <div className={`flex items-center gap-1.5 text-xs font-bold p-2.5 rounded-xl border ${
+                    profileStatus.type === 'error'
+                      ? 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800'
+                      : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800'
+                  }`}>
+                    {profileStatus.type === 'error' ? (
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    <span>{profileStatus.text}</span>
+                  </div>
+                )}
+
                 <button
                   type="button"
+                  disabled={isSavingProfile}
                   onClick={handleSaveProfile}
-                  className="w-full py-2.5 bg-slate-900 dark:bg-zinc-800 hover:bg-slate-800 dark:hover:bg-zinc-700 text-white font-bold rounded-xl text-xs transition cursor-pointer active:scale-98"
+                  className="w-full py-2.5 bg-slate-900 dark:bg-zinc-800 hover:bg-slate-800 dark:hover:bg-zinc-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition cursor-pointer active:scale-98"
                 >
-                  บันทึกการปรับแต่ง
+                  {isSavingProfile ? 'กำลังตรวจสอบและบันทึก...' : 'บันทึกการปรับแต่ง'}
                 </button>
               </div>
             </div>
@@ -709,7 +1100,7 @@ export const AuthModal: React.FC<Props> = ({
                         ส่งคะแนนและรีวิวสำเร็จแล้ว!
                       </h3>
                       <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
-                        ขอบคุณสำหรับคะแนน {rating} ดาว และความคิดเห็นที่มีค่า ระบบบันทึกข้อมูลเรียบร้อยแล้ว ✨
+                        ขอบคุณสำหรับคะแนน {rating} ดาว และความคิดเห็นที่มีค่า ระบบบันทึกข้อมูลเรียบร้อยแล้ว
                       </p>
                     </div>
                   ) : (
@@ -752,8 +1143,12 @@ export const AuthModal: React.FC<Props> = ({
                         </div>
 
                         <div className="pt-2">
-                          <span className="inline-block px-3 py-1 rounded-full text-xs font-black bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-700 text-slate-800 dark:text-slate-200 shadow-2xs">
-                            {RATING_LABELS[effectiveRating]?.emoji}{' '}
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-700 text-slate-800 dark:text-slate-200 shadow-2xs">
+                            <span className="inline-flex items-center gap-0.5">
+                              {Array.from({ length: effectiveRating }).map((_, idx) => (
+                                <Star key={idx} className="h-3 w-3 fill-amber-400 text-amber-500" />
+                              ))}
+                            </span>
                             <span className={RATING_LABELS[effectiveRating]?.color}>
                               {RATING_LABELS[effectiveRating]?.text}
                             </span>
@@ -772,9 +1167,12 @@ export const AuthModal: React.FC<Props> = ({
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <div className="h-10 w-10 shrink-0 rounded-xl bg-slate-100 dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 flex items-center justify-center text-xl shadow-xs">
-                            {user.avatar || selectedAvatar || '⭐'}
-                          </div>
+                          <PlayerAvatar
+                            avatar={user.avatar || selectedAvatar || 'star'}
+                            name={reviewerName}
+                            size="md"
+                            className="border-2 border-slate-900 dark:border-zinc-700 shadow-xs"
+                          />
                           <input
                             type="text"
                             maxLength={50}
@@ -939,9 +1337,12 @@ export const AuthModal: React.FC<Props> = ({
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="flex items-center gap-2">
-                              <div className="h-7 w-7 rounded-lg bg-amber-100 dark:bg-zinc-800 border border-slate-900/10 dark:border-zinc-700 flex items-center justify-center text-sm shrink-0">
-                                {rev.userAvatar || '⭐'}
-                              </div>
+                              <PlayerAvatar
+                                avatar={rev.userAvatar || 'star'}
+                                name={rev.userName}
+                                size="xs"
+                                className="h-7 w-7 rounded-lg border border-slate-900/10 dark:border-zinc-700"
+                              />
                               <div>
                                 <span className="text-xs font-black text-slate-900 dark:text-white block">
                                   {rev.userName || 'ผู้เล่นทั่วไป'}
@@ -1020,8 +1421,8 @@ export const AuthModal: React.FC<Props> = ({
                 <X className="h-4 w-4" />
               </button>
 
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-100 dark:bg-zinc-800 text-3xl border-2 border-slate-900 dark:border-zinc-700 shadow-md">
-                {selectedAchievement.icon}
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-100 dark:bg-zinc-800 border-2 border-slate-900 dark:border-zinc-700 shadow-md">
+                <AchievementIcon icon={selectedAchievement.icon} className="h-8 w-8" />
               </div>
 
               <div>

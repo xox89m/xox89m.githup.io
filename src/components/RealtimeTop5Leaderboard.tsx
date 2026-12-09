@@ -8,10 +8,14 @@ import {
   Swords, 
   BarChart3, 
   Zap,
-  Target
+  Target,
+  Medal,
+  Star,
+  Rocket
 } from 'lucide-react';
 import { LeaderboardEntry, LiveScoreEvent, UserProfile } from '../types';
-import { soundManager } from '../services/sound';
+import { soundManager } from '../utils/audio';
+import { PlayerAvatar } from './AppIcons';
 
 interface RealtimeTop5LeaderboardProps {
   leaderboard: LeaderboardEntry[];
@@ -39,10 +43,10 @@ export const RealtimeTop5Leaderboard: React.FC<RealtimeTop5LeaderboardProps> = (
     .map((item, idx) => ({ ...item, rank: idx + 1 }));
 
   // Find user rank
-  const userRankIndex = leaderboard.findIndex(e => e.id === currentUser.id || e.name === currentUser.name);
+  const userRankIndex = leaderboard.findIndex(e => e.id === currentUser.id);
   const userRank = userRankIndex >= 0 ? userRankIndex + 1 : leaderboard.length + 1;
-  const isUserInTop5 = userRank <= 5;
-  const pointsToTop5 = !isUserInTop5 && top5.length >= 5 ? Math.max(10, (top5[4]?.totalPoints || 1000) - currentUser.totalPoints + 10) : 0;
+  const isUserInTop5 = top5.length < 5 || userRank <= 5;
+  const pointsToTop5 = !isUserInTop5 && top5.length >= 5 ? Math.max(10, (top5[4]?.totalPoints || 100) - currentUser.totalPoints + 10) : 0;
 
   return (
     <div 
@@ -113,25 +117,29 @@ export const RealtimeTop5Leaderboard: React.FC<RealtimeTop5LeaderboardProps> = (
 
       {/* Top 5 Ranked List */}
       <div className="space-y-2">
-        {top5.map((player) => {
-          const isCurrent = player.id === currentUser.id || player.name === currentUser.name;
-          const isBoss = player.id === 'bot-boss-3-1' || player.name.includes('บอส');
+        {top5.length === 0 ? (
+          <div className="p-5 rounded-2xl border-2 border-dashed border-slate-200 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-950/60 text-center space-y-1.5">
+            <div className="text-sm font-black text-slate-800 dark:text-white">
+              ยังไม่มีผู้เล่นบนกระดาน TOP 5
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+              กระดานนี้มีเฉพาะผู้เล่นจริงเท่านั้น เริ่มเล่นเกมเพื่อทำคะแนนขึ้นอันดับ 1 คนแรกเลย!
+            </p>
+          </div>
+        ) : top5.map((player) => {
+          const isCurrent = player.id === currentUser.id;
 
           // Rank styling
-          let rankBadge = `${player.rank}`;
           let rankContainerClass = 'bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-zinc-700';
           let borderHighlight = 'border-slate-200 dark:border-zinc-800';
 
           if (player.rank === 1) {
-            rankBadge = '🥇 #1';
             rankContainerClass = 'bg-gradient-to-r from-amber-400 to-yellow-400 text-amber-950 border-amber-500 font-black shadow-xs';
             borderHighlight = 'border-amber-300 dark:border-amber-700/80 bg-amber-50/40 dark:bg-amber-950/20';
           } else if (player.rank === 2) {
-            rankBadge = '🥈 #2';
             rankContainerClass = 'bg-gradient-to-r from-slate-200 to-slate-300 text-slate-900 border-slate-400 font-black';
             borderHighlight = 'border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-zinc-850/50';
           } else if (player.rank === 3) {
-            rankBadge = '🥉 #3';
             rankContainerClass = 'bg-gradient-to-r from-amber-600 to-amber-700 text-white border-amber-700 font-black';
             borderHighlight = 'border-amber-200 dark:border-amber-900/60 bg-amber-50/20 dark:bg-amber-950/10';
           }
@@ -148,20 +156,14 @@ export const RealtimeTop5Leaderboard: React.FC<RealtimeTop5LeaderboardProps> = (
               {/* Left: Rank & Avatar & Name */}
               <div className="flex items-center gap-2.5 min-w-0">
                 {/* Rank Badge */}
-                <div className={`px-2 py-1 rounded-xl text-xs flex items-center justify-center shrink-0 border ${rankContainerClass}`}>
-                  {rankBadge}
+                <div className={`px-2 py-1 rounded-xl text-xs flex items-center justify-center gap-1 shrink-0 border ${rankContainerClass}`}>
+                  {player.rank <= 3 && <Medal className="w-3.5 h-3.5 shrink-0" />}
+                  <span>#{player.rank}</span>
                 </div>
 
                 {/* Avatar */}
                 <div className="relative shrink-0">
-                  <span className="text-2xl p-1 rounded-xl bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 block shadow-2xs">
-                    {player.avatar}
-                  </span>
-                  {isBoss && (
-                    <span className="absolute -top-1.5 -right-1.5 px-1 py-0.2 rounded-full bg-purple-600 text-white text-[9px] font-black shadow-xs">
-                      BOSS
-                    </span>
-                  )}
+                  <PlayerAvatar avatar={player.avatar} name={player.name} size="md" className="border border-slate-200 dark:border-zinc-700 shadow-2xs" />
                   {isCurrent && (
                     <span className="absolute -top-1.5 -right-1.5 px-1 py-0.2 rounded-full bg-blue-600 text-white text-[9px] font-black shadow-xs">
                       คุณ
@@ -186,11 +188,12 @@ export const RealtimeTop5Leaderboard: React.FC<RealtimeTop5LeaderboardProps> = (
                       Lv.{player.level}
                     </span>
                     <span>•</span>
-                    <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                      🎯 แม่น {player.accuracy ?? 85}%
+                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold">
+                      <Target className="w-3 h-3 shrink-0" />
+                      <span>แม่น {player.accuracy ?? 0}%</span>
                     </span>
                     <span>•</span>
-                    <span>{player.totalAnswered ?? 1} ข้อ</span>
+                    <span>{player.totalAnswered ?? 0} ข้อ</span>
                   </div>
                 </div>
               </div>
@@ -201,8 +204,9 @@ export const RealtimeTop5Leaderboard: React.FC<RealtimeTop5LeaderboardProps> = (
                   <div className="text-base sm:text-lg font-black text-slate-900 dark:text-white leading-none">
                     {player.totalPoints.toLocaleString()}
                   </div>
-                  <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
-                    แต้มสะสม ⭐
+                  <span className="inline-flex items-center justify-end gap-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                    <span>แต้มสะสม</span>
+                    <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-500 shrink-0" />
                   </span>
                 </div>
 
@@ -227,9 +231,7 @@ export const RealtimeTop5Leaderboard: React.FC<RealtimeTop5LeaderboardProps> = (
       {!isUserInTop5 && (
         <div className="p-3 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/40 dark:to-indigo-950/30 border-2 border-blue-200 dark:border-blue-900 flex items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2.5">
-            <span className="text-xl p-1 rounded-xl bg-white dark:bg-zinc-900 border border-blue-200 dark:border-blue-800">
-              {currentUser.avatar}
-            </span>
+            <PlayerAvatar avatar={currentUser.avatar} name={currentUser.name} size="md" className="border border-blue-200 dark:border-blue-800" />
             <div>
               <div className="flex items-center gap-1.5">
                 <span className="font-black text-blue-950 dark:text-blue-200">
@@ -239,8 +241,9 @@ export const RealtimeTop5Leaderboard: React.FC<RealtimeTop5LeaderboardProps> = (
                   {currentUser.totalPoints.toLocaleString()} แต้ม
                 </span>
               </div>
-              <p className="text-[11px] text-blue-800/80 dark:text-blue-300 mt-0.5">
-                ต้องการอีก <strong className="text-blue-900 dark:text-blue-100 font-black">+{pointsToTop5} แต้ม</strong> เพื่อขึ้นสู่ TOP 5! 🚀
+              <p className="text-[11px] text-blue-800/80 dark:text-blue-300 mt-0.5 inline-flex items-center gap-1">
+                <span>ต้องการอีก <strong className="text-blue-900 dark:text-blue-100 font-black">+{pointsToTop5} แต้ม</strong> เพื่อขึ้นสู่ TOP 5!</span>
+                <Rocket className="w-3.5 h-3.5 text-blue-600 dark:text-cyan-400 shrink-0" />
               </p>
             </div>
           </div>
@@ -254,7 +257,7 @@ export const RealtimeTop5Leaderboard: React.FC<RealtimeTop5LeaderboardProps> = (
             className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-black text-xs shadow-xs hover:brightness-110 active:scale-95 transition cursor-pointer flex items-center gap-1 shrink-0"
           >
             <Swords className="w-3.5 h-3.5" />
-            <span>ลุยดวลบอส</span>
+            <span>ดวลสด 1v1</span>
           </button>
         </div>
       )}
@@ -263,7 +266,7 @@ export const RealtimeTop5Leaderboard: React.FC<RealtimeTop5LeaderboardProps> = (
       <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 text-[11px]">
           <Flame className="w-3.5 h-3.5 text-orange-500" />
-          <span>เล่นเกมตอบคำถามหรือท้าดวลบอสเพื่อสะสมคะแนนไต่อันดับได้ตลอดเวลา!</span>
+          <span>เล่นเกมตอบคำถามหรือดวลสด 1v1 กับผู้เล่นจริงเพื่อสะสมคะแนนไต่อันดับได้ตลอดเวลา!</span>
         </div>
 
         <div className="flex items-center gap-2 ml-auto">
@@ -276,7 +279,7 @@ export const RealtimeTop5Leaderboard: React.FC<RealtimeTop5LeaderboardProps> = (
             className="px-3 py-1.5 rounded-xl bg-purple-100 hover:bg-purple-200 dark:bg-purple-950/60 dark:hover:bg-purple-900/60 text-purple-900 dark:text-purple-200 font-bold transition cursor-pointer flex items-center gap-1 shadow-2xs"
           >
             <Swords className="w-3.5 h-3.5" />
-            <span>ดวลบอส 3/1</span>
+            <span>ดวลผู้เล่นจริง</span>
           </button>
 
           <button

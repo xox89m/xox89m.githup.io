@@ -12,6 +12,15 @@ import {
   getCurrentSessionId,
   downloadPlayLogsCSV
 } from '../services/analytics';
+import {
+  AssessmentResultRecord,
+  AssessmentComparisonRow,
+  fetchAllAssessmentResults,
+  subscribeAssessmentResults,
+  buildAssessmentComparisons,
+  downloadAssessmentsCSV
+} from '../services/assessmentService';
+import { ASSESSMENT_QUESTIONS } from '../data/assessmentQuestions';
 import { LeaderboardEntry, UserProfile } from '../types';
 import { ELEMENTS } from '../data/elements';
 import { 
@@ -38,8 +47,18 @@ import {
   Search,
   Trophy,
   Award,
-  UserCheck
+  UserCheck,
+  Star,
+  ClipboardList,
+  ThumbsUp,
+  Zap,
+  Timer,
+  PartyPopper,
+  Medal,
+  Eye,
+  Lightbulb
 } from 'lucide-react';
+import { PlayerAvatar } from './AppIcons';
 
 interface AnalyticsModalProps {
   isOpen: boolean;
@@ -62,6 +81,7 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
   initialSelectedUserId
 }) => {
   const [logs, setLogs] = useState<PlayLogEvent[]>([]);
+  const [assessmentResults, setAssessmentResults] = useState<AssessmentResultRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState<string>(initialSelectedUserId || 'all');
   const [playerSearch, setPlayerSearch] = useState<string>('');
@@ -97,6 +117,11 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
       setLiveSyncActive(true);
     }, 1000);
 
+    // Real-time Pre-Test & Post-Test results sync
+    const unsubscribeAssessments = subscribeAssessmentResults((results) => {
+      setAssessmentResults(results);
+    }, 500);
+
     // Active session timer
     setSessionSeconds(getElapsedSessionSeconds());
     const timer = setInterval(() => {
@@ -105,6 +130,7 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
 
     return () => {
       unsubscribe();
+      unsubscribeAssessments();
       clearInterval(timer);
     };
   }, [isOpen]);
@@ -112,8 +138,12 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
   const handleManualRefresh = async () => {
     setLoading(true);
     try {
-      const data = await fetchAllPlayLogs(1000);
+      const [data, assessments] = await Promise.all([
+        fetchAllPlayLogs(1000),
+        fetchAllAssessmentResults(500)
+      ]);
       setLogs(data);
+      setAssessmentResults(assessments);
     } catch (e) {
       console.warn('Manual refresh failed:', e);
     } finally {
@@ -130,11 +160,10 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
   const filteredPlayers = useMemo(() => {
     if (!playerSearch.trim()) return allPlayers;
     const q = playerSearch.toLowerCase().trim();
-    return allPlayers.filter(p => 
-      p.name.toLowerCase().includes(q) || 
+    return allPlayers.filter(p =>
+      p.name.toLowerCase().includes(q) ||
       p.userId.toLowerCase().includes(q) ||
-      (p.isCurrentUser && 'คุณ'.includes(q)) ||
-      (p.isBot && 'บอส'.includes(q))
+      (p.isCurrentUser && 'คุณ'.includes(q))
     );
   }, [allPlayers, playerSearch]);
 
@@ -155,31 +184,37 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
 
   // Compute summary for current selection
   const summary: AnalyticsSummary = useMemo(() => {
-    if (selectedUserId === 'bot-boss-3-1' && filteredLogs.length === 0) {
-      return {
-        totalAnswered: 35,
-        totalCorrect: 31,
-        totalWrong: 4,
-        overallAccuracy: 88,
-        first10MinTotal: 15,
-        first10MinCorrect: 13,
-        first10MinAccuracy: 87,
-        after10MinTotal: 20,
-        after10MinCorrect: 18,
-        after10MinAccuracy: 90,
-        avgAnswerTime: 2.1,
-        modeBreakdown: {
-          'battle': { total: 35, correct: 31, accuracy: 88 }
-        },
-        topMistakenElements: [
-          { symbol: 'U', count: 2, percentage: 50 },
-          { symbol: 'Pu', count: 1, percentage: 25 },
-          { symbol: 'Og', count: 1, percentage: 25 }
-        ]
-      };
-    }
     return computeAnalyticsSummary(filteredLogs);
-  }, [filteredLogs, selectedUserId]);
+  }, [filteredLogs]);
+
+  // Build Pre-Test vs 10-min Post-Test comparison rows
+  const assessmentComparisons: AssessmentComparisonRow[] = useMemo(() => {
+    const allRows = buildAssessmentComparisons(assessmentResults);
+    if (selectedUserId === 'all') return allRows;
+    return allRows.filter((row) => row.userId === selectedUserId);
+  }, [assessmentResults, selectedUserId]);
+
+  const assessmentOverview = useMemo(() => {
+    const preItems = assessmentComparisons.filter((r) => r.preScore !== null);
+    const postItems = assessmentComparisons.filter((r) => r.postScore !== null);
+    const pairedItems = assessmentComparisons.filter((r) => r.scoreDiff !== null);
+    const avgPre = preItems.length > 0
+      ? Math.round((preItems.reduce((s, r) => s + (r.preScore || 0), 0) / preItems.length) * 10) / 10
+      : 0;
+    const avgPost = postItems.length > 0
+      ? Math.round((postItems.reduce((s, r) => s + (r.postScore || 0), 0) / postItems.length) * 10) / 10
+      : 0;
+    const avgGain = pairedItems.length > 0
+      ? Math.round((pairedItems.reduce((s, r) => s + (r.scoreDiff || 0), 0) / pairedItems.length) * 10) / 10
+      : 0;
+    return {
+      totalSessions: assessmentComparisons.length,
+      completedPairs: pairedItems.length,
+      avgPre,
+      avgPost,
+      avgGain
+    };
+  }, [assessmentComparisons]);
 
   if (!isOpen) return null;
 
@@ -269,10 +304,10 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
               onChange={(e) => setSelectedUserId(e.target.value)}
               className="flex-1 max-w-sm px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold focus:outline-none focus:border-blue-500 shadow-sm cursor-pointer"
             >
-              <option value="all">👥 ผู้เล่นทุกคน (ภาพรวมทั้งหมด - All Players) [{allPlayers.length} คน | {logs.length} logs]</option>
+              <option value="all">ผู้เล่นทุกคน (ภาพรวมทั้งหมด - All Players) [{allPlayers.length} คน | {logs.length} logs]</option>
               {allPlayers.map(p => (
                 <option key={p.userId} value={p.userId}>
-                  {p.avatar} {p.name} {p.isCurrentUser ? '(คุณ) ' : ''}{p.isBot ? '(บอส) ' : ''}— #{p.rank} | {p.totalPoints.toLocaleString()} แต้ม | แม่น {p.accuracy}% ({p.totalAnswered} ข้อ)
+                  {p.name} {p.isCurrentUser ? '(คุณ) ' : ''}— #{p.rank} | {p.totalPoints.toLocaleString()} แต้ม | แม่น {p.accuracy}% ({p.totalAnswered} ข้อ)
                 </option>
               ))}
             </select>
@@ -307,9 +342,12 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
           {selectedUserId !== 'all' && (
             <div className="bg-gradient-to-r from-blue-50 via-indigo-50/70 to-blue-100/50 dark:from-blue-950/40 dark:via-indigo-950/30 dark:to-blue-900/30 border-2 border-blue-300 dark:border-blue-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-sm">
               <div className="flex items-center gap-3">
-                <span className="text-3xl p-2 bg-white dark:bg-slate-900 rounded-2xl border-2 border-blue-200 dark:border-blue-800 shadow-xs">
-                  {selectedPlayer?.avatar || '👤'}
-                </span>
+                <PlayerAvatar
+                  avatar={selectedPlayer?.avatar || 'flask'}
+                  name={selectedPlayer?.name}
+                  size="lg"
+                  className="border-2 border-blue-200 dark:border-blue-800 shadow-xs"
+                />
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-base font-black text-slate-900 dark:text-white">
@@ -325,24 +363,24 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
                         คุณเอง
                       </span>
                     )}
-                    {selectedPlayer?.isBot && (
-                      <span className="px-2 py-0.5 rounded-full bg-purple-700 text-white font-bold text-xs">
-                        บอสประจำด่าน
-                      </span>
-                    )}
                   </div>
                   <div className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 font-semibold">
-                    <span className="text-blue-700 dark:text-blue-300 font-black">
-                      ⭐ {selectedPlayer?.totalPoints.toLocaleString() || 0} แต้มสะสม
+                    <span className="inline-flex items-center gap-1 text-blue-700 dark:text-blue-300 font-black">
+                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                      <span>{selectedPlayer?.totalPoints.toLocaleString() || 0} แต้มสะสม</span>
                     </span>
                     <span>•</span>
                     <span>เลเวล {selectedPlayer?.level || 1}</span>
                     <span>•</span>
-                    <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                      🎯 ความแม่นยำ {selectedPlayer?.accuracy ?? summary.overallAccuracy}%
+                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold">
+                      <Target className="w-3.5 h-3.5" />
+                      <span>ความแม่นยำ {selectedPlayer?.accuracy ?? summary.overallAccuracy}%</span>
                     </span>
                     <span>•</span>
-                    <span>📝 เล่นแล้ว {selectedPlayer?.totalAnswered ?? summary.totalAnswered} ข้อ</span>
+                    <span className="inline-flex items-center gap-1">
+                      <ClipboardList className="w-3.5 h-3.5 text-slate-500" />
+                      <span>เล่นแล้ว {selectedPlayer?.totalAnswered ?? summary.totalAnswered} ข้อ</span>
+                    </span>
                   </div>
                 </div>
               </div>
@@ -393,9 +431,23 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
                 {summary.totalAnswered === 0 ? 'ยังไม่มีข้อมูล' :
-                 summary.overallAccuracy >= 80 ? '🌟 ยอดเยี่ยม เข้าใจตารางธาตุดี' :
-                 summary.overallAccuracy >= 60 ? '👍 ผ่านเกณฑ์ ทบทวนเพิ่มอีกนิด' :
-                 '📚 ควรฝึกฝนและทบทวนเพิ่มเติม'}
+                 summary.overallAccuracy >= 80 ? (
+                   <span className="inline-flex items-center gap-1">
+                     <Star className="w-3 h-3 fill-amber-400 text-amber-500 shrink-0" />
+                     <span>ยอดเยี่ยม เข้าใจตารางธาตุดี</span>
+                   </span>
+                 ) :
+                 summary.overallAccuracy >= 60 ? (
+                   <span className="inline-flex items-center gap-1">
+                     <ThumbsUp className="w-3 h-3 text-blue-500 shrink-0" />
+                     <span>ผ่านเกณฑ์ ทบทวนเพิ่มอีกนิด</span>
+                   </span>
+                 ) : (
+                   <span className="inline-flex items-center gap-1">
+                     <BookOpen className="w-3 h-3 text-amber-500 shrink-0" />
+                     <span>ควรฝึกฝนและทบทวนเพิ่มเติม</span>
+                   </span>
+                 )}
               </div>
             </div>
 
@@ -411,9 +463,24 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
                 </div>
               </div>
               <div className="text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
-                {summary.avgAnswerTime > 0 && summary.avgAnswerTime <= 3 ? '⚡ ตัดสินใจและจำได้รวดเร็วมาก' :
-                 summary.avgAnswerTime > 3 && summary.avgAnswerTime <= 8 ? '⏱️ อยู่ในเกณฑ์คิดและตอบปกติ' :
-                 summary.totalAnswered > 0 ? '🧐 วิเคราะห์และพิจารณาอย่างรอบคอบ' : 'ยังไม่มีข้อมูล'}
+                {summary.avgAnswerTime > 0 && summary.avgAnswerTime <= 3 ? (
+                  <span className="inline-flex items-center gap-1">
+                    <Zap className="w-3 h-3 text-amber-500 shrink-0" />
+                    <span>ตัดสินใจและจำได้รวดเร็วมาก</span>
+                  </span>
+                ) :
+                 summary.avgAnswerTime > 3 && summary.avgAnswerTime <= 8 ? (
+                   <span className="inline-flex items-center gap-1">
+                     <Timer className="w-3 h-3 text-indigo-500 shrink-0" />
+                     <span>อยู่ในเกณฑ์คิดและตอบปกติ</span>
+                   </span>
+                 ) :
+                 summary.totalAnswered > 0 ? (
+                   <span className="inline-flex items-center gap-1">
+                     <Search className="w-3 h-3 text-slate-500 shrink-0" />
+                     <span>วิเคราะห์และพิจารณาอย่างรอบคอบ</span>
+                   </span>
+                 ) : 'ยังไม่มีข้อมูล'}
               </div>
             </div>
 
@@ -434,8 +501,15 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
                     </span>
                   </div>
                 ) : (
-                  <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
-                    {summary.totalAnswered > 0 ? 'ไม่มีข้อผิด 🎉' : 'รอข้อมูล'}
+                  <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                    {summary.totalAnswered > 0 ? (
+                      <>
+                        <span>ไม่มีข้อผิด</span>
+                        <PartyPopper className="w-5 h-5 text-emerald-500" />
+                      </>
+                    ) : (
+                      'รอข้อมูล'
+                    )}
                   </div>
                 )}
               </div>
@@ -450,14 +524,185 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
 
           </div>
 
+          {/* Section: เปรียบเทียบผลแบบทดสอบก่อนเล่น vs หลังเล่นครบ 10 นาที (Pre-Test vs Post-Test) */}
+          <div className="rounded-3xl border-2 border-slate-900 dark:border-zinc-800 bg-white dark:bg-slate-900 shadow-md overflow-hidden">
+            <div className="p-4 sm:p-5 bg-gradient-to-r from-indigo-50 via-blue-50/70 to-emerald-50/60 dark:from-zinc-900 dark:via-zinc-900 dark:to-emerald-950/30 border-b border-slate-200 dark:border-zinc-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center justify-center p-1.5 rounded-xl bg-indigo-600 text-white font-black shadow-xs">
+                    <ClipboardList className="w-4 h-4" />
+                  </span>
+                  <h3 className="text-base font-black text-slate-900 dark:text-white">
+                    เปรียบเทียบผลแบบทดสอบ 5 ข้อ (ก่อนเล่น vs หลังเล่น 10 นาที)
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300 font-bold text-xs">
+                    {assessmentOverview.completedPairs} คู่ครบก่อน-หลัง
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                  บันทึกคะแนน Pre-Test และ Post-Test ข้อสอบชุดเดียวกันทั้ง 5 ข้อ เพื่อเทียบพัฒนาการได้ทันที
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={assessmentComparisons.length === 0}
+                onClick={() => downloadAssessmentsCSV(assessmentComparisons)}
+                className="flex items-center justify-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-xl text-xs font-black shadow-xs cursor-pointer transition shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>ส่งออก CSV ผลก่อน-หลัง</span>
+              </button>
+            </div>
+
+            {/* Quick Pre/Post KPI Row */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 bg-slate-50/70 dark:bg-zinc-950/50 border-b border-slate-200 dark:border-zinc-800">
+              <div className="rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-3">
+                <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">ผู้ทำแบบทดสอบ</div>
+                <div className="text-xl font-black text-slate-900 dark:text-white mt-0.5">
+                  {assessmentOverview.totalSessions} <span className="text-xs font-bold text-slate-400">ชุด</span>
+                </div>
+              </div>
+              <div className="rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-3">
+                <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">เฉลี่ยก่อนเล่น (Pre)</div>
+                <div className="text-xl font-black text-blue-600 dark:text-cyan-400 mt-0.5">
+                  {assessmentOverview.avgPre} <span className="text-xs font-bold text-slate-400">/ 5</span>
+                </div>
+              </div>
+              <div className="rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-3">
+                <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">เฉลี่ยหลัง 10 นาที (Post)</div>
+                <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+                  {assessmentOverview.avgPost} <span className="text-xs font-bold text-slate-400">/ 5</span>
+                </div>
+              </div>
+              <div className="rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-3">
+                <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">พัฒนาการเฉลี่ย</div>
+                <div className={`text-xl font-black mt-0.5 ${
+                  assessmentOverview.avgGain > 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : assessmentOverview.avgGain < 0
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-slate-700 dark:text-slate-300'
+                }`}>
+                  {assessmentOverview.avgGain > 0 ? `+${assessmentOverview.avgGain}` : assessmentOverview.avgGain}{' '}
+                  <span className="text-xs font-bold text-slate-400">ข้อ</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Comparison Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 dark:bg-zinc-950/80 text-slate-500 dark:text-slate-400 font-bold border-b border-slate-200 dark:border-zinc-800">
+                  <tr>
+                    <th className="py-2.5 px-3.5">ผู้เล่น</th>
+                    <th className="py-2.5 px-3 text-center">ก่อนเล่น (Pre)</th>
+                    <th className="py-2.5 px-3 text-center">หลังเล่น 10 นาที (Post)</th>
+                    <th className="py-2.5 px-3 text-center">ส่วนต่าง</th>
+                    <th className="py-2.5 px-3.5">รายข้อ ({ASSESSMENT_QUESTIONS.map(q => q.elementSymbol).join(' · ')})</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-zinc-800/60 font-medium">
+                  {assessmentComparisons.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="text-center py-6 text-slate-400 text-xs">
+                        ยังไม่มีบันทึกผลแบบทดสอบก่อนเล่น-หลังเล่นในระบบ
+                      </td>
+                    </tr>
+                  ) : (
+                    assessmentComparisons.slice(0, 30).map((row) => (
+                      <tr key={row.sessionId} className="hover:bg-slate-50 dark:hover:bg-zinc-900/50">
+                        <td className="py-2.5 px-3.5">
+                          <div className="font-black text-slate-900 dark:text-white">{row.userName}</div>
+                          <div className="text-[10px] text-slate-400 font-mono">
+                            {new Date(row.latestTimestamp).toLocaleString('th-TH', {
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit'
+                            })}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          {row.preScore !== null ? (
+                            <span className="inline-flex flex-col items-center">
+                              <span className="font-black text-blue-700 dark:text-cyan-400">{row.preScore}/5</span>
+                              <span className="text-[10px] text-slate-400">{row.preAccuracy}%</span>
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">-</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          {row.postScore !== null ? (
+                            <span className="inline-flex flex-col items-center">
+                              <span className="font-black text-emerald-600 dark:text-emerald-400">{row.postScore}/5</span>
+                              <span className="text-[10px] text-slate-400">{row.postAccuracy}%</span>
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                              รอครบ 10 นาที
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          {row.scoreDiff !== null ? (
+                            <span
+                              className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-lg text-[11px] font-black ${
+                                row.scoreDiff > 0
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : row.scoreDiff < 0
+                                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                                    : 'bg-slate-100 text-slate-700 dark:bg-zinc-800 dark:text-slate-300'
+                              }`}
+                            >
+                              {row.scoreDiff > 0 ? <TrendingUp className="w-3 h-3" /> : row.scoreDiff < 0 ? <TrendingDown className="w-3 h-3" /> : <Minus className="w-3 h-3" />}
+                              <span>{row.scoreDiff > 0 ? `+${row.scoreDiff}` : row.scoreDiff}</span>
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">-</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3.5">
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {ASSESSMENT_QUESTIONS.map((q, idx) => {
+                              const preAns = row.pre?.answers?.[idx];
+                              const postAns = row.post?.answers?.[idx];
+                              return (
+                                <span
+                                  key={q.id}
+                                  title={`ข้อ ${q.order} (${q.elementSymbol}): ก่อน=${preAns ? (preAns.isCorrect ? 'ถูก' : 'ผิด') : '-'}, หลัง=${postAns ? (postAns.isCorrect ? 'ถูก' : 'ผิด') : '-'}`}
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[10px] font-bold"
+                                >
+                                  <span className="text-slate-600 dark:text-slate-300">{q.elementSymbol}:</span>
+                                  <span className={preAns ? (preAns.isCorrect ? 'text-emerald-600' : 'text-rose-500') : 'text-slate-400'}>
+                                    {preAns ? (preAns.isCorrect ? 'O' : 'X') : '-'}
+                                  </span>
+                                  <span className="text-slate-400">/</span>
+                                  <span className={postAns ? (postAns.isCorrect ? 'text-emerald-600' : 'text-rose-500') : 'text-slate-400'}>
+                                    {postAns ? (postAns.isCorrect ? 'O' : 'X') : '-'}
+                                  </span>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
           {/* Section: ตารางจัดอันดับและคะแนนสะสมของผู้เล่นทุกคน (All Players Leaderboard & Analytics Table) */}
           <div className="rounded-3xl border-2 border-slate-900 dark:border-zinc-800 bg-white dark:bg-slate-900 shadow-md overflow-hidden">
             {/* Table Header / Toolbar */}
             <div className="p-4 sm:p-5 bg-gradient-to-r from-amber-50 via-yellow-50/50 to-amber-100/40 dark:from-zinc-900 dark:via-zinc-900 dark:to-zinc-850 border-b border-slate-200 dark:border-zinc-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="p-1.5 rounded-xl bg-amber-400 text-amber-950 font-black text-sm shadow-xs">
-                    🏆
+                  <span className="inline-flex items-center justify-center p-1.5 rounded-xl bg-amber-400 text-amber-950 font-black shadow-xs">
+                    <Trophy className="w-4 h-4" />
                   </span>
                   <h3 className="text-base font-black text-slate-900 dark:text-white">
                     ตารางคะแนนและสถิติการเรียนรู้ของผู้เล่นทุกคน
@@ -527,16 +772,12 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
                   ) : (
                     filteredPlayers.map((player) => {
                       const isSelected = selectedUserId === player.userId;
-                      let rankBadge = `${player.rank}`;
                       let rankClass = 'bg-slate-100 dark:bg-zinc-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-zinc-700';
                       if (player.rank === 1) {
-                        rankBadge = '🥇 1';
                         rankClass = 'bg-amber-400 text-amber-950 border-amber-500 font-black shadow-xs';
                       } else if (player.rank === 2) {
-                        rankBadge = '🥈 2';
                         rankClass = 'bg-slate-300 text-slate-900 border-slate-400 font-black';
                       } else if (player.rank === 3) {
-                        rankBadge = '🥉 3';
                         rankClass = 'bg-amber-600 text-white border-amber-700 font-black';
                       }
 
@@ -552,25 +793,24 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
                         >
                           {/* Rank */}
                           <td className="py-3 px-3.5 text-center">
-                            <span className={`inline-flex items-center justify-center h-6 min-w-6 px-1.5 rounded-lg border text-[11px] ${rankClass}`}>
-                              {rankBadge}
+                            <span className={`inline-flex items-center justify-center gap-0.5 h-6 min-w-6 px-1.5 rounded-lg border text-[11px] ${rankClass}`}>
+                              {player.rank <= 3 && <Medal className="w-3 h-3 shrink-0" />}
+                              <span>{player.rank}</span>
                             </span>
                           </td>
 
                           {/* Player Info */}
                           <td className="py-3 px-3.5">
                             <div className="flex items-center gap-2">
-                              <span className="text-2xl shrink-0 p-0.5 rounded-lg bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700">
-                                {player.avatar}
-                              </span>
+                              <PlayerAvatar
+                                avatar={player.avatar}
+                                name={player.name}
+                                size="sm"
+                                className="border border-slate-200 dark:border-zinc-700"
+                              />
                               <div>
                                 <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
                                   <span>{player.name}</span>
-                                  {player.isBot && (
-                                    <span className="px-1.5 py-0.2 rounded-full bg-purple-100 text-purple-800 dark:bg-purple-900/60 dark:text-purple-300 text-[10px] font-bold">
-                                      บอส
-                                    </span>
-                                  )}
                                   {player.isCurrentUser && (
                                     <span className="px-1.5 py-0.2 rounded-full bg-blue-600 text-white text-[10px] font-bold">
                                       คุณ
@@ -637,7 +877,8 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
                           <td className="py-3 px-3.5 text-center">
                             {isSelected ? (
                               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-blue-600 text-white font-bold text-[11px] shadow-xs">
-                                กำลังดู 👁️
+                                <Eye className="w-3 h-3" />
+                                <span>กำลังดู</span>
                               </span>
                             ) : (
                               <button
@@ -664,12 +905,16 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
             {/* Table Footer */}
             <div className="px-4 py-2.5 bg-slate-50 dark:bg-zinc-950 text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 dark:border-zinc-800">
               <div className="flex items-center gap-1.5">
-                <span>💡 คลิกที่แถวผู้เล่นคนใดเพื่อดูกราฟวงกลม, กราฟการเรียนรู้ 10 นาที, และประวัติข้อผิดของคนนั้น</span>
+                <Lightbulb className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                <span>คลิกที่แถวผู้เล่นคนใดเพื่อดูกราฟวงกลม, กราฟการเรียนรู้ 10 นาที, และประวัติข้อผิดของคนนั้น</span>
               </div>
               <div className="flex items-center gap-2 font-semibold">
                 <span>อันดับ 1 ในกระดาน:</span>
-                <span className="text-amber-600 dark:text-amber-400 font-bold">
-                  {allPlayers[0]?.avatar} {allPlayers[0]?.name} ({allPlayers[0]?.totalPoints.toLocaleString()} แต้ม)
+                <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-bold">
+                  {allPlayers[0] && (
+                    <PlayerAvatar avatar={allPlayers[0].avatar} name={allPlayers[0].name} size="xs" />
+                  )}
+                  <span>{allPlayers[0]?.name} ({allPlayers[0]?.totalPoints.toLocaleString()} แต้ม)</span>
                 </span>
               </div>
             </div>
@@ -932,8 +1177,15 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
             </div>
 
             {summary.topMistakenElements.length === 0 ? (
-              <div className="py-6 text-center text-slate-400 text-xs">
-                {summary.totalAnswered > 0 ? '✨ ยอดเยี่ยมมาก! ยังไม่มีประวัติการตอบผิดในตัวเลือกปัจจุบัน' : 'ยังไม่มีข้อมูลคำตอบ'}
+              <div className="py-6 text-center text-slate-400 text-xs flex items-center justify-center gap-1.5">
+                {summary.totalAnswered > 0 ? (
+                  <>
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <span>ยอดเยี่ยมมาก! ยังไม่มีประวัติการตอบผิดในตัวเลือกปัจจุบัน</span>
+                  </>
+                ) : (
+                  'ยังไม่มีข้อมูลคำตอบ'
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-1">
@@ -965,8 +1217,9 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
                           {el ? `หมู่ ${el.group} คาบ ${el.period}` : 'ตารางธาตุ'}
                         </div>
                       </div>
-                      <div className="mt-2 pt-2 border-t border-rose-200/60 dark:border-rose-900/40 text-[10px] text-slate-600 dark:text-slate-400 line-clamp-2">
-                        💡 {el?.hint || 'ทบทวนสัญลักษณ์และการจำแนกหมู่'}
+                      <div className="mt-2 pt-2 border-t border-rose-200/60 dark:border-rose-900/40 text-[10px] text-slate-600 dark:text-slate-400 flex items-start gap-1">
+                        <Lightbulb className="w-3 h-3 text-amber-500 shrink-0 mt-0.5" />
+                        <span className="line-clamp-2">{el?.hint || 'ทบทวนสัญลักษณ์และการจำแนกหมู่'}</span>
                       </div>
                     </div>
                   );

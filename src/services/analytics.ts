@@ -117,7 +117,7 @@ export async function trackAnswerEvent(params: {
   // Always save backup locally first
   saveBackupLocally(logPayload);
 
-  console.log('[Analytics:Firestore] 🚀 ยิงข้อมูลลง collection play_logs ใน Firestore ทันทีที่ตอบคำถาม:', {
+  console.log('[Analytics:Firestore] ยิงข้อมูลลง collection play_logs ใน Firestore ทันทีที่ตอบคำถาม:', {
     logId: safeLogId,
     mode: logPayload.gameMode,
     questionId: logPayload.questionId,
@@ -133,9 +133,9 @@ export async function trackAnswerEvent(params: {
   try {
     const logDocRef = doc(db, 'play_logs', safeLogId);
     await setDoc(logDocRef, logPayload);
-    console.log(`[Analytics:Firestore] ✅ บันทึกลง Firestore collection play_logs สำเร็จ (ID: ${safeLogId})`);
+    console.log(`[Analytics:Firestore] บันทึกลง Firestore collection play_logs สำเร็จ (ID: ${safeLogId})`);
   } catch (err) {
-    console.error(`[Analytics:Firestore] ❌ บันทึกข้อมูลลง Firestore collection play_logs ไม่สำเร็จ:`, err);
+    console.error(`[Analytics:Firestore] บันทึกข้อมูลลง Firestore collection play_logs ไม่สำเร็จ:`, err);
     // Silent catch so it doesn't disturb gameplay, but log per skill
     try {
       handleFirestoreError(err, OperationType.WRITE, `play_logs/${safeLogId}`);
@@ -240,7 +240,6 @@ export interface PlayerScoreSummary {
   totalCorrect: number;
   accuracy: number;
   rank?: number;
-  isBot?: boolean;
   isCurrentUser?: boolean;
   gamesPlayed?: number;
   lastActive?: string;
@@ -258,6 +257,7 @@ export function computeAllPlayersSummary(
   const logStatsMap = new Map<string, { total: number; correct: number; lastTimestamp: string }>();
   for (const log of logs) {
     const uid = log.userId || 'anonymous';
+    if (uid.startsWith('bot-') || uid === 'boss_3_1_id') continue;
     const cur = logStatsMap.get(uid) || { total: 0, correct: 0, lastTimestamp: log.timestamp };
     cur.total++;
     if (log.isCorrect) cur.correct++;
@@ -269,16 +269,16 @@ export function computeAllPlayersSummary(
 
   const playersMap = new Map<string, PlayerScoreSummary>();
 
-  // 1. Process leaderboard entries
+  // 1. Process leaderboard entries (real players only)
   for (const entry of leaderboard) {
+    if (!entry.id || entry.id.startsWith('bot-') || entry.name.includes('บอส3/1')) continue;
     const logStat = logStatsMap.get(entry.id);
-    const isBot = entry.id === 'bot-boss-3-1' || entry.name === 'บอส3/1';
-    
-    const totalAnswered = logStat ? logStat.total : (entry.totalAnswered ?? (isBot ? 35 : 0));
-    const totalCorrect = logStat ? logStat.correct : (isBot ? Math.round(totalAnswered * 0.88) : 0);
+
+    const totalAnswered = logStat ? logStat.total : (entry.totalAnswered ?? 0);
+    const totalCorrect = logStat ? logStat.correct : 0;
     const accuracy = totalAnswered > 0
       ? Math.round((totalCorrect / totalAnswered) * 100)
-      : (entry.accuracy ?? (isBot ? 88 : 0));
+      : (entry.accuracy ?? 0);
 
     playersMap.set(entry.id, {
       userId: entry.id,
@@ -290,7 +290,6 @@ export function computeAllPlayersSummary(
       totalAnswered,
       totalCorrect,
       accuracy,
-      isBot,
       isCurrentUser: currentUser ? entry.id === currentUser.id : false,
       lastActive: logStat?.lastTimestamp
     });
@@ -302,7 +301,7 @@ export function computeAllPlayersSummary(
     const logStat = logStatsMap.get(currentUser.id);
     const totalAnswered = logStat ? logStat.total : (existing?.totalAnswered || currentUser.totalAnswered || 0);
     const totalCorrect = logStat ? logStat.correct : (existing?.totalCorrect || 0);
-    const accuracy = totalAnswered > 0 
+    const accuracy = totalAnswered > 0
       ? Math.round((totalCorrect / totalAnswered) * 100)
       : (existing?.accuracy || currentUser.accuracy || 0);
 
@@ -316,7 +315,6 @@ export function computeAllPlayersSummary(
       totalAnswered,
       totalCorrect,
       accuracy,
-      isBot: false,
       isCurrentUser: true,
       lastActive: logStat?.lastTimestamp
     });
@@ -334,38 +332,20 @@ export function computeAllPlayersSummary(
       playersMap.set(uid, {
         userId: uid,
         name: displayName,
-        avatar: '🧑‍🔬',
+        avatar: 'flask',
         totalPoints: points,
         level,
         wins: Math.floor(stat.correct / 5),
         totalAnswered: stat.total,
         totalCorrect: stat.correct,
         accuracy,
-        isBot: false,
         isCurrentUser: currentUser ? uid === currentUser.id : false,
         lastActive: stat.lastTimestamp
       });
     }
   });
 
-  // 4. Ensure บอส3/1 exists if leaderboard was empty
-  if (!playersMap.has('bot-boss-3-1')) {
-    playersMap.set('bot-boss-3-1', {
-      userId: 'bot-boss-3-1',
-      name: 'บอส3/1',
-      avatar: '👾',
-      totalPoints: 1000,
-      level: 3,
-      wins: 5,
-      totalAnswered: 35,
-      totalCorrect: 31,
-      accuracy: 88,
-      isBot: true,
-      isCurrentUser: false
-    });
-  }
-
-  // 5. Sort by totalPoints descending, tie-break by accuracy
+  // 4. Sort by totalPoints descending, tie-break by accuracy
   const sorted = Array.from(playersMap.values()).sort((a, b) => {
     if (b.totalPoints !== a.totalPoints) {
       return b.totalPoints - a.totalPoints;

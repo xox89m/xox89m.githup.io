@@ -10,7 +10,8 @@ import {
   Users,
   Award,
   TrendingUp,
-  Flame
+  Flame,
+  Zap
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { soundManager } from '../utils/audio';
@@ -20,6 +21,7 @@ import {
   formatRelativeThaiTime
 } from '../services/reviewService';
 import { Review, ReviewStats, UserProfile } from '../types';
+import { PlayerAvatar } from './AppIcons';
 
 interface Props {
   isOpen: boolean;
@@ -27,12 +29,12 @@ interface Props {
   user: UserProfile;
 }
 
-const RATING_LABELS: Record<number, { text: string; emoji: string; color: string }> = {
-  5: { text: 'สุดยอดมาก! ชอบมากที่สุด', emoji: '🌟🌟🌟🌟🌟', color: 'text-amber-500' },
-  4: { text: 'สนุกมาก เล่นเพลิน แนะนำเลย', emoji: '⭐⭐⭐⭐', color: 'text-amber-400' },
-  3: { text: 'สนุกดี เล่นได้เรื่อยๆ', emoji: '⭐⭐⭐', color: 'text-yellow-500' },
-  2: { text: 'พอใช้ อยากให้พัฒนาเพิ่ม', emoji: '⭐⭐', color: 'text-orange-400' },
-  1: { text: 'ควรปรับปรุงเพิ่มเติม', emoji: '⭐', color: 'text-rose-400' }
+const RATING_LABELS: Record<number, { text: string; color: string }> = {
+  5: { text: 'สุดยอดมาก! ชอบมากที่สุด', color: 'text-amber-500' },
+  4: { text: 'สนุกมาก เล่นเพลิน แนะนำเลย', color: 'text-amber-400' },
+  3: { text: 'สนุกดี เล่นได้เรื่อยๆ', color: 'text-yellow-500' },
+  2: { text: 'พอใช้ อยากให้พัฒนาเพิ่ม', color: 'text-orange-400' },
+  1: { text: 'ควรปรับปรุงเพิ่มเติม', color: 'text-rose-400' }
 };
 
 export const RatingReviewModal: React.FC<Props> = ({ isOpen, onClose, user }) => {
@@ -91,7 +93,7 @@ export const RatingReviewModal: React.FC<Props> = ({ isOpen, onClose, user }) =>
         comment: comment.trim(),
         userId: user.id || `guest_${Date.now().toString(36)}`,
         userName: customName.trim() || 'ผู้เล่นทั่วไป',
-        userAvatar: user.avatar || '⭐'
+        userAvatar: user.avatar || 'star'
       });
 
       // Celebration sound & confetti
@@ -129,16 +131,17 @@ export const RatingReviewModal: React.FC<Props> = ({ isOpen, onClose, user }) =>
         {/* Header Strip */}
         <div className="flex items-center justify-between px-5 py-4 border-b-2 border-slate-900 dark:border-zinc-800 bg-amber-400 dark:bg-amber-500 text-slate-950 select-none">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-950 text-amber-400 border border-slate-900 shadow-sm text-lg">
-              ⭐
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-950 text-amber-400 border border-slate-900 shadow-sm">
+              <Star className="h-5 w-5 fill-amber-400 text-amber-400" />
             </div>
             <div>
               <div className="flex items-center gap-1.5">
                 <h2 className="text-base sm:text-lg font-black tracking-tight leading-none">
                   ให้คะแนนและรีวิวเกม
                 </h2>
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-slate-950 text-white">
-                  {stats.averageRating.toFixed(1)} ★
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-black px-2 py-0.5 rounded-full bg-slate-950 text-white">
+                  <span>{stats.averageRating.toFixed(1)}</span>
+                  <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
                 </span>
               </div>
               <p className="text-[11px] font-bold text-slate-900/80 mt-0.5">
@@ -214,7 +217,7 @@ export const RatingReviewModal: React.FC<Props> = ({ isOpen, onClose, user }) =>
                       ส่งคะแนนและรีวิวสำเร็จแล้ว!
                     </h3>
                     <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
-                      ขอบคุณสำหรับคะแนน {rating} ดาว และความคิดเห็นที่มีค่า รีวิวของคุณถูกบันทึกขึ้นระบบเรียบร้อยแล้ว ✨
+                      ขอบคุณสำหรับคะแนน {rating} ดาว และความคิดเห็นที่มีค่า รีวิวของคุณถูกบันทึกขึ้นระบบเรียบร้อยแล้ว
                     </p>
                   </div>
                 ) : (
@@ -259,8 +262,12 @@ export const RatingReviewModal: React.FC<Props> = ({ isOpen, onClose, user }) =>
 
                       {/* Descriptive rating badge */}
                       <div className="pt-2">
-                        <span className="inline-block px-3 py-1 rounded-full text-xs font-black bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-700 text-slate-800 dark:text-slate-200 shadow-2xs">
-                          {RATING_LABELS[effectiveRating]?.emoji}{' '}
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-700 text-slate-800 dark:text-slate-200 shadow-2xs">
+                          <span className="inline-flex items-center gap-0.5">
+                            {Array.from({ length: effectiveRating }).map((_, idx) => (
+                              <Star key={idx} className="h-3 w-3 fill-amber-400 text-amber-500" />
+                            ))}
+                          </span>
                           <span className={RATING_LABELS[effectiveRating]?.color}>
                             {RATING_LABELS[effectiveRating]?.text}
                           </span>
@@ -282,9 +289,12 @@ export const RatingReviewModal: React.FC<Props> = ({ isOpen, onClose, user }) =>
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <div className="h-10 w-10 shrink-0 rounded-xl bg-slate-100 dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 flex items-center justify-center text-xl shadow-xs">
-                          {user.avatar || '⭐'}
-                        </div>
+                        <PlayerAvatar
+                          avatar={user.avatar || 'star'}
+                          name={customName}
+                          size="md"
+                          className="border-2 border-slate-900 dark:border-zinc-700 shadow-xs"
+                        />
                         <input
                           type="text"
                           maxLength={50}
@@ -359,8 +369,9 @@ export const RatingReviewModal: React.FC<Props> = ({ isOpen, onClose, user }) =>
                       คะแนนเฉลี่ยจาก {stats.totalReviews} รีวิว
                     </p>
                     <div className="flex items-center gap-1 justify-center sm:justify-start mt-1">
-                      <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700">
-                        ⚡ ซิงก์เรียลไทม์
+                      <span className="inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700">
+                        <Zap className="h-2.5 w-2.5" />
+                        <span>ซิงก์เรียลไทม์</span>
                       </span>
                     </div>
                   </div>
@@ -473,9 +484,12 @@ export const RatingReviewModal: React.FC<Props> = ({ isOpen, onClose, user }) =>
                         {/* Header: Avatar, Name, Rating & Time */}
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <div className="h-8 w-8 rounded-xl bg-amber-100 dark:bg-zinc-800 border border-slate-900/10 dark:border-zinc-700 flex items-center justify-center text-base shrink-0">
-                              {rev.userAvatar || '⭐'}
-                            </div>
+                            <PlayerAvatar
+                              avatar={rev.userAvatar || 'star'}
+                              name={rev.userName}
+                              size="sm"
+                              className="border border-slate-900/10 dark:border-zinc-700"
+                            />
                             <div>
                               <div className="flex items-center gap-1.5">
                                 <span className="text-xs font-black text-slate-900 dark:text-white">

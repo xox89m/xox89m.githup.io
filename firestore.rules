@@ -34,6 +34,30 @@ service cloud.firestore {
              (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
     }
 
+    function isValidAssessmentResult(data) {
+      return data.keys().hasAll([
+               'sessionId', 'userId', 'userName', 'phase', 'score',
+               'totalQuestions', 'accuracy', 'durationSec', 'elapsedPlaySec',
+               'answers', 'timestamp'
+             ]) &&
+             data.keys().hasOnly([
+               'sessionId', 'userId', 'userName', 'phase', 'score',
+               'totalQuestions', 'accuracy', 'durationSec', 'elapsedPlaySec',
+               'answers', 'timestamp'
+             ]) &&
+             data.sessionId is string && data.sessionId.size() > 0 && data.sessionId.size() <= 128 &&
+             data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() <= 100 &&
+             data.phase in ['pre', 'post'] &&
+             data.score is number && data.score >= 0 && data.score <= 5 &&
+             data.totalQuestions is number && data.totalQuestions == 5 &&
+             data.accuracy is number && data.accuracy >= 0 && data.accuracy <= 100 &&
+             data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 3600 &&
+             data.elapsedPlaySec is number && data.elapsedPlaySec >= 0 && data.elapsedPlaySec <= 864000 &&
+             data.answers is list && data.answers.size() <= 5 &&
+             data.timestamp is string && data.timestamp.size() > 0 && data.timestamp.size() <= 64;
+    }
+
     match /play_logs/{logId} {
       // Append-only analytics log collection for learning curve analysis & CSV export
       allow create: if isValidId(logId) && isValidPlayLog(request.resource.data);
@@ -45,6 +69,13 @@ service cloud.firestore {
       // Public review and rating collection with open submission for all players (guest & auth)
       allow read: if true;
       allow create: if isValidId(reviewId) && isValidReview(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    match /assessment_results/{resultId} {
+      // Append-only Pre-Test and 10-minute Post-Test comparison results
+      allow read: if true;
+      allow create: if isValidId(resultId) && isValidAssessmentResult(request.resource.data);
       allow update, delete: if false;
     }
   }
