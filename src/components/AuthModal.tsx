@@ -20,7 +20,10 @@ import {
   KeyRound,
   Eye,
   EyeOff,
-  UserPlus
+  UserPlus,
+  Mail,
+  Shield,
+  Trash2
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { soundManager } from '../utils/audio';
@@ -38,13 +41,18 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   user: UserProfile;
-  onRegisterPassword: (username: string, password: string, avatar?: string) => Promise<AuthActionResult>;
-  onLoginPassword: (username: string, password: string) => Promise<AuthActionResult>;
+  isAdmin?: boolean;
+  onRegisterPassword: (username: string, password: string, avatar?: string, email?: string) => Promise<AuthActionResult>;
+  onLoginPassword: (identifier: string, password: string) => Promise<AuthActionResult>;
+  onSignInGoogle?: () => Promise<AuthActionResult>;
+  onLoginAdmin?: (username: string, password: string) => Promise<AuthActionResult>;
+  onLogoutAdmin?: () => void;
   onSetPassword: (newPassword: string, currentPassword?: string) => Promise<AuthActionResult>;
   onCheckUsername: (username: string) => Promise<UsernameCheckResult>;
   onLoginGoogle: (data: { name: string; email: string; avatar?: string; id?: string }) => void;
   onLogout?: () => void;
   onUpdateProfile: (name: string, avatar: string) => Promise<AuthActionResult>;
+  onDeleteReview?: (reviewId: string) => Promise<{ ok: boolean; error?: string }>;
   initialTab?: 'account' | 'achievements' | 'rating';
   onRecordReview?: () => void;
 }
@@ -61,12 +69,17 @@ export const AuthModal: React.FC<Props> = ({
   isOpen,
   onClose,
   user,
+  isAdmin = false,
   onRegisterPassword,
   onLoginPassword,
+  onSignInGoogle,
+  onLoginAdmin,
+  onLogoutAdmin,
   onSetPassword,
   onCheckUsername,
   onLogout,
   onUpdateProfile,
+  onDeleteReview,
   initialTab = 'account',
   onRecordReview
 }) => {
@@ -85,16 +98,30 @@ export const AuthModal: React.FC<Props> = ({
   const [profileStatus, setProfileStatus] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
-  // Password Account Auth States
+  // Password & Email Account Auth States
   const [authSubTab, setAuthSubTab] = useState<'login' | 'register'>('register');
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [regUsername, setRegUsername] = useState('');
+  const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [authMessage, setAuthMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+
+  // Dedicated Admin Login States
+  const [showAdminPanel, setShowAdminPanel] = useState(false);
+  const [adminUserInput, setAdminUserInput] = useState('');
+  const [adminPassInput, setAdminPassInput] = useState('');
+  const [showAdminPass, setShowAdminPass] = useState(false);
+  const [isAdminSubmitting, setIsAdminSubmitting] = useState(false);
+  const [adminMessage, setAdminMessage] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+
+  // Admin Review Deletion States
+  const [confirmDeleteRevId, setConfirmDeleteRevId] = useState<string | null>(null);
+  const [deletingRevId, setDeletingRevId] = useState<string | null>(null);
+  const [deleteRevError, setDeleteRevError] = useState<string | null>(null);
 
   // Live username uniqueness indicator for registration
   const [usernameStatus, setUsernameStatus] = useState<{ checking: boolean; available?: boolean; reason?: string }>({
@@ -221,8 +248,13 @@ export const AuthModal: React.FC<Props> = ({
     setAuthMessage(null);
 
     const cleanName = regUsername.trim();
+    const cleanEmail = regEmail.trim().toLowerCase();
     if (cleanName.length < 2 || cleanName.length > 24) {
       setAuthMessage({ type: 'error', text: 'ชื่อผู้ใช้ต้องมีความยาว 2–24 ตัวอักษร' });
+      return;
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setAuthMessage({ type: 'error', text: 'รูปแบบอีเมลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง' });
       return;
     }
     if (regPassword.length < 4) {
@@ -235,7 +267,7 @@ export const AuthModal: React.FC<Props> = ({
     }
 
     setIsSubmitting(true);
-    const res = await onRegisterPassword(cleanName, regPassword, selectedAvatar);
+    const res = await onRegisterPassword(cleanName, regPassword, selectedAvatar, cleanEmail || undefined);
     setIsSubmitting(false);
 
     if (res.ok) {
@@ -244,7 +276,9 @@ export const AuthModal: React.FC<Props> = ({
       setRegConfirmPassword('');
       setAuthMessage({
         type: 'success',
-        text: `สร้างบัญชี "${cleanName}" และตั้งรหัสผ่านเรียบร้อยแล้ว! สามารถใช้ชื่อและรหัสนี้เข้าสู่ระบบได้ทุกเมื่อ`
+        text: cleanEmail
+          ? `สร้างบัญชี "${cleanName}" ผูกกับอีเมล ${cleanEmail} เรียบร้อยแล้ว!`
+          : `สร้างบัญชี "${cleanName}" และตั้งรหัสผ่านเรียบร้อยแล้ว!`
       });
     } else {
       setAuthMessage({ type: 'error', text: res.error || 'ไม่สามารถสมัครสมาชิกได้ กรุณาลองใหม่' });
@@ -256,7 +290,7 @@ export const AuthModal: React.FC<Props> = ({
     setAuthMessage(null);
 
     if (!loginUsername.trim() || !loginPassword) {
-      setAuthMessage({ type: 'error', text: 'กรุณากรอกชื่อผู้ใช้และรหัสผ่านให้ครบถ้วน' });
+      setAuthMessage({ type: 'error', text: 'กรุณากรอกอีเมลหรือชื่อผู้ใช้ และรหัสผ่านให้ครบถ้วน' });
       return;
     }
 
@@ -272,7 +306,64 @@ export const AuthModal: React.FC<Props> = ({
         text: `ยินดีต้อนรับกลับ, ${res.user.name}! กู้คืนคะแนน ${res.user.totalPoints.toLocaleString()} แต้มเรียบร้อยแล้ว`
       });
     } else {
-      setAuthMessage({ type: 'error', text: res.error || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
+      setAuthMessage({ type: 'error', text: res.error || 'อีเมล/ชื่อผู้ใช้ หรือรหัสผ่านไม่ถูกต้อง' });
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    if (!onSignInGoogle) return;
+    soundManager.playClick();
+    setAuthMessage(null);
+    setIsSubmitting(true);
+    const res = await onSignInGoogle();
+    setIsSubmitting(false);
+    if (res.ok && res.user) {
+      soundManager.playVictory();
+      setAuthMessage({
+        type: 'success',
+        text: `เข้าสู่ระบบด้วยอีเมล Google (${res.user.email || res.user.name}) เรียบร้อยแล้ว!`
+      });
+    } else if (res.error) {
+      setAuthMessage({ type: 'error', text: res.error });
+    }
+  };
+
+  const handleAdminLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onLoginAdmin) return;
+    setAdminMessage(null);
+    if (!adminUserInput.trim() || !adminPassInput) {
+      setAdminMessage({ type: 'error', text: 'กรุณากรอกชื่อผู้ใช้และรหัสผ่านแอดมิน' });
+      return;
+    }
+    setIsAdminSubmitting(true);
+    const res = await onLoginAdmin(adminUserInput.trim(), adminPassInput);
+    setIsAdminSubmitting(false);
+    if (res.ok) {
+      soundManager.playVictory();
+      setAdminPassInput('');
+      setAdminMessage({
+        type: 'success',
+        text: 'เข้าสู่ระบบแอดมินสำเร็จ สามารถดูวิเคราะห์ผู้เรียนทุกคนและลบรีวิวได้แล้ว'
+      });
+    } else {
+      soundManager.playWrong();
+      setAdminMessage({ type: 'error', text: res.error || 'ชื่อผู้ใช้หรือรหัสผ่านแอดมินไม่ถูกต้อง' });
+    }
+  };
+
+  const handleDeleteReviewClick = async (reviewId: string) => {
+    if (!onDeleteReview || !reviewId) return;
+    setDeletingRevId(reviewId);
+    setDeleteRevError(null);
+    const res = await onDeleteReview(reviewId);
+    setDeletingRevId(null);
+    setConfirmDeleteRevId(null);
+    if (res.ok) {
+      soundManager.playClick();
+      setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+    } else {
+      setDeleteRevError(res.error || 'ไม่สามารถลบรีวิวได้');
     }
   };
 
@@ -596,13 +687,25 @@ export const AuthModal: React.FC<Props> = ({
                 <div className="rounded-2xl border-2 border-blue-600 dark:border-cyan-500 bg-blue-50/90 dark:bg-zinc-900 p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-blue-950 dark:text-white">
-                      <KeyRound className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
-                      <span>ระบบบัญชีผู้ใช้ & รหัสผ่าน</span>
+                      <Mail className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+                      <span>ล็อคอินด้วยอีเมล / ชื่อผู้ใช้</span>
                     </div>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-100 dark:bg-zinc-800 text-blue-800 dark:text-cyan-300">
-                      ชื่อไม่ซ้ำใคร
+                      ซิงก์ข้ามเครื่อง
                     </span>
                   </div>
+
+                  {onSignInGoogle && (
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={handleGoogleSignIn}
+                      className="w-full py-2 px-3 bg-white dark:bg-zinc-950 hover:bg-slate-50 dark:hover:bg-zinc-800 disabled:opacity-50 text-slate-900 dark:text-white font-black rounded-xl border-2 border-slate-900 dark:border-zinc-700 shadow-xs transition text-xs flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Mail className="h-4 w-4 text-rose-500 shrink-0" />
+                      <span>เข้าสู่ระบบด้วยอีเมล Google</span>
+                    </button>
+                  )}
 
                   {/* Sub-tabs: Register / Set Password vs Login Existing Account */}
                   <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white dark:bg-zinc-950 p-1 border border-blue-200 dark:border-zinc-800">
@@ -680,6 +783,23 @@ export const AuthModal: React.FC<Props> = ({
                             ) : null}
                           </div>
                         )}
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                          อีเมล (สำหรับล็อคอินข้ามเครื่อง):
+                        </label>
+                        <input
+                          type="email"
+                          maxLength={120}
+                          placeholder="example@gmail.com (กรอกเพื่อใช้ล็อคอินด้วยอีเมล)"
+                          value={regEmail}
+                          onChange={(e) => {
+                            setRegEmail(e.target.value);
+                            setAuthMessage(null);
+                          }}
+                          className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-blue-600 dark:focus:border-cyan-400 focus:outline-hidden"
+                        />
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -764,12 +884,12 @@ export const AuthModal: React.FC<Props> = ({
 
                       <div>
                         <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block mb-1">
-                          ชื่อผู้ใช้เดิมของคุณ:
+                          อีเมล หรือ ชื่อผู้ใช้เดิมของคุณ:
                         </label>
                         <input
                           type="text"
                           required
-                          placeholder="กรอกชื่อผู้ใช้ที่เคยสมัครไว้"
+                          placeholder="กรอกอีเมล หรือ ชื่อผู้ใช้ที่เคยสมัครไว้"
                           value={loginUsername}
                           onChange={(e) => {
                             setLoginUsername(e.target.value);
@@ -962,6 +1082,124 @@ export const AuthModal: React.FC<Props> = ({
                       </button>
                     </form>
                   )}
+                </div>
+              )}
+
+              {/* Dedicated Admin Login / Admin Mode Panel */}
+              {onLoginAdmin && (
+                <div className={`rounded-2xl border-2 p-3.5 space-y-2.5 ${
+                  isAdmin
+                    ? 'border-amber-500 bg-amber-50/90 dark:bg-amber-950/30'
+                    : 'border-slate-300 dark:border-zinc-800 bg-white dark:bg-zinc-950'
+                }`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-black text-slate-900 dark:text-white">
+                      <Shield className={`h-4 w-4 shrink-0 ${isAdmin ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500'}`} />
+                      <span>{isAdmin ? 'โหมดแอดมินเปิดใช้งานอยู่' : 'สำหรับผู้ดูแลระบบ (แอดมิน)'}</span>
+                    </div>
+                    {isAdmin ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundManager.playClick();
+                          onLogoutAdmin?.();
+                          setAdminMessage(null);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-rose-100 dark:bg-rose-950/70 hover:bg-rose-200 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px] font-black cursor-pointer transition"
+                      >
+                        ออกจากโหมดแอดมิน
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundManager.playClick();
+                          setShowAdminPanel((prev) => !prev);
+                          setAdminMessage(null);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 dark:hover:bg-zinc-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold cursor-pointer transition"
+                      >
+                        {showAdminPanel ? 'ซ่อนฟอร์ม' : 'เข้าสู่ระบบแอดมิน'}
+                      </button>
+                    )}
+                  </div>
+
+                  {isAdmin ? (
+                    <p className="text-[11px] font-bold text-amber-900 dark:text-amber-200 leading-relaxed">
+                      สิทธิ์แอดมินใช้งานได้แล้ว: สามารถดูหน้าวิเคราะห์ผลการเรียนของผู้เล่นทุกคน และลบรีวิวในหน้ารีวิวได้ทันที
+                    </p>
+                  ) : showAdminPanel ? (
+                    <form onSubmit={handleAdminLoginSubmit} className="space-y-2 pt-1 border-t border-slate-200 dark:border-zinc-800">
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">
+                          ชื่อผู้ใช้แอดมิน:
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          autoComplete="off"
+                          placeholder="กรอกชื่อแอดมิน"
+                          value={adminUserInput}
+                          onChange={(e) => {
+                            setAdminUserInput(e.target.value);
+                            setAdminMessage(null);
+                          }}
+                          className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-amber-500 focus:outline-hidden"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 block mb-1">
+                          รหัสผ่านแอดมิน:
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showAdminPass ? 'text' : 'password'}
+                            required
+                            autoComplete="off"
+                            placeholder="กรอกรหัสผ่านแอดมิน"
+                            value={adminPassInput}
+                            onChange={(e) => {
+                              setAdminPassInput(e.target.value);
+                              setAdminMessage(null);
+                            }}
+                            className="w-full rounded-xl border-2 border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 pr-9 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-amber-500 focus:outline-hidden"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowAdminPass((prev) => !prev)}
+                            className="absolute right-2.5 top-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                            aria-label={showAdminPass ? 'ซ่อนรหัสผ่านแอดมิน' : 'แสดงรหัสผ่านแอดมิน'}
+                          >
+                            {showAdminPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {adminMessage && (
+                        <div className={`flex items-center gap-1.5 text-xs font-bold p-2 rounded-xl border ${
+                          adminMessage.type === 'error'
+                            ? 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800'
+                            : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800'
+                        }`}>
+                          {adminMessage.type === 'error' ? (
+                            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                          ) : (
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          <span>{adminMessage.text}</span>
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={isAdminSubmitting}
+                        className="w-full py-2 px-3 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-black rounded-xl text-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                      >
+                        <Shield className="h-3.5 w-3.5" />
+                        <span>{isAdminSubmitting ? 'กำลังตรวจสอบ...' : 'ยืนยันเข้าสู่ระบบแอดมิน'}</span>
+                      </button>
+                    </form>
+                  ) : null}
                 </div>
               )}
 
@@ -1320,6 +1558,19 @@ export const AuthModal: React.FC<Props> = ({
                     </button>
                   </div>
 
+                  {deleteRevError && (
+                    <div className="p-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                      {deleteRevError}
+                    </div>
+                  )}
+
+                  {isAdmin && (
+                    <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/50 border border-amber-400 dark:border-amber-700 text-amber-950 dark:text-amber-200 text-[11px] font-black">
+                      <Shield className="h-3.5 w-3.5 shrink-0" />
+                      <span>โหมดแอดมิน: แตะปุ่มถังขยะที่รีวิวใดก็ได้เพื่อลบออกทันที</span>
+                    </div>
+                  )}
+
                   {/* Review Cards List */}
                   <div className="space-y-2 max-h-[300px] overflow-y-auto pr-0.5">
                     {filteredReviews.length === 0 ? (
@@ -1330,50 +1581,89 @@ export const AuthModal: React.FC<Props> = ({
                         </p>
                       </div>
                     ) : (
-                      filteredReviews.map((rev) => (
-                        <div
-                          key={rev.id || `${rev.userId}_${rev.timestamp}`}
-                          className="p-3 rounded-xl bg-white dark:bg-zinc-900 border-2 border-slate-200 dark:border-zinc-800 shadow-2xs space-y-1.5"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <PlayerAvatar
-                                avatar={rev.userAvatar || 'star'}
-                                name={rev.userName}
-                                size="xs"
-                                className="h-7 w-7 rounded-lg border border-slate-900/10 dark:border-zinc-700"
-                              />
-                              <div>
-                                <span className="text-xs font-black text-slate-900 dark:text-white block">
-                                  {rev.userName || 'ผู้เล่นทั่วไป'}
-                                </span>
-                                <span className="text-[10px] text-slate-400 tabular-nums">
-                                  {formatRelativeThaiTime(rev.timestamp)}
-                                </span>
+                      filteredReviews.map((rev) => {
+                        const revId = rev.id || '';
+                        return (
+                          <div
+                            key={revId || `${rev.userId}_${rev.timestamp}`}
+                            className="p-3 rounded-xl bg-white dark:bg-zinc-900 border-2 border-slate-200 dark:border-zinc-800 shadow-2xs space-y-1.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <PlayerAvatar
+                                  avatar={rev.userAvatar || 'star'}
+                                  name={rev.userName}
+                                  size="xs"
+                                  className="h-7 w-7 rounded-lg border border-slate-900/10 dark:border-zinc-700"
+                                />
+                                <div>
+                                  <span className="text-xs font-black text-slate-900 dark:text-white block">
+                                    {rev.userName || 'ผู้เล่นทั่วไป'}
+                                  </span>
+                                  <span className="text-[10px] text-slate-400 tabular-nums">
+                                    {formatRelativeThaiTime(rev.timestamp)}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-0.5">
+                                  {[1, 2, 3, 4, 5].map((s) => (
+                                    <Star
+                                      key={s}
+                                      className={`h-3 w-3 ${
+                                        s <= rev.rating
+                                          ? 'fill-amber-400 text-amber-500'
+                                          : 'fill-transparent text-slate-200 dark:text-zinc-700'
+                                      }`}
+                                    />
+                                  ))}
+                                </div>
+
+                                {isAdmin && onDeleteReview && revId && (
+                                  confirmDeleteRevId === revId ? (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={deletingRevId === revId}
+                                        onClick={() => handleDeleteReviewClick(revId)}
+                                        className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black cursor-pointer disabled:opacity-50"
+                                      >
+                                        {deletingRevId === revId ? 'กำลังลบ...' : 'ยืนยันลบ'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteRevId(null)}
+                                        className="px-1.5 py-0.5 rounded-lg bg-slate-200 dark:bg-zinc-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold cursor-pointer"
+                                      >
+                                        ยกเลิก
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        soundManager.playClick();
+                                        setConfirmDeleteRevId(revId);
+                                      }}
+                                      title="ลบรีวิวนี้ (แอดมิน)"
+                                      className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition cursor-pointer"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )
+                                )}
                               </div>
                             </div>
 
-                            <div className="flex items-center gap-0.5">
-                              {[1, 2, 3, 4, 5].map((s) => (
-                                <Star
-                                  key={s}
-                                  className={`h-3 w-3 ${
-                                    s <= rev.rating
-                                      ? 'fill-amber-400 text-amber-500'
-                                      : 'fill-transparent text-slate-200 dark:text-zinc-700'
-                                  }`}
-                                />
-                              ))}
-                            </div>
+                            {rev.comment && (
+                              <p className="text-xs text-slate-700 dark:text-slate-300 font-medium leading-relaxed pl-9">
+                                {rev.comment}
+                              </p>
+                            )}
                           </div>
-
-                          {rev.comment && (
-                            <p className="text-xs text-slate-700 dark:text-slate-300 font-medium leading-relaxed pl-9">
-                              {rev.comment}
-                            </p>
-                          )}
-                        </div>
-                      ))
+                        );
+                      })
                     )}
                   </div>
                 </div>

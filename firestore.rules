@@ -1,15 +1,28 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Default-deny catch-all
+    // Global default-deny catch-all
     match /{document=**} {
       allow read, write: if false;
     }
 
-    function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    function incoming() {
+      return request.resource.data;
     }
 
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHexKey(id) {
+      return id is string && id.size() >= 16 && id.size() <= 64 && id.matches('^[a-f0-9]+$');
+    }
+
+    // 1. Existing Analytics Play Logs
     function isValidPlayLog(data) {
       return data.keys().hasAll(['sessionId', 'userId', 'questionId', 'isCorrect', 'answerTime', 'sessionDuration', 'timestamp']) &&
              data.sessionId is string && data.sessionId.size() <= 128 &&
@@ -23,6 +36,7 @@ service cloud.firestore {
              (!('gameMode' in data) || (data.gameMode is string && data.gameMode.size() <= 64));
     }
 
+    // 2. Existing Reviews
     function isValidReview(data) {
       return data.keys().hasAll(['userId', 'rating', 'timestamp']) &&
              data.userId is string && data.userId.size() <= 128 &&
@@ -34,6 +48,7 @@ service cloud.firestore {
              (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
     }
 
+    // 3. Existing Pre-Test & Post-Test Assessment Results
     function isValidAssessmentResult(data) {
       return data.keys().hasAll([
                'sessionId', 'userId', 'userName', 'phase', 'score',
@@ -58,25 +73,303 @@ service cloud.firestore {
              data.timestamp is string && data.timestamp.size() > 0 && data.timestamp.size() <= 64;
     }
 
+    // 4. Public Player Profiles & Leaderboard (no credentials or PII)
+    function isValidPlayerProfile(data) {
+      return data.keys().hasAll([
+               'id', 'name', 'nameKey', 'avatar', 'totalPoints', 'level',
+               'gamesPlayed', 'wins', 'highestCombo', 'accuracy', 'totalAnswered',
+               'isGuest', 'hasPassword', 'unlockedAchievements', 'modesPlayed', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'id', 'name', 'nameKey', 'avatar', 'totalPoints', 'level',
+               'gamesPlayed', 'wins', 'highestCombo', 'accuracy', 'totalAnswered',
+               'isGuest', 'hasPassword', 'unlockedAchievements', 'modesPlayed', 'updatedAt'
+             ]) &&
+             isValidId(data.id) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             isValidHexKey(data.nameKey) &&
+             data.avatar is string && data.avatar.size() >= 1 && data.avatar.size() <= 64 &&
+             data.totalPoints is number && data.totalPoints >= 0 && data.totalPoints <= 10000000 &&
+             data.level is number && data.level >= 1 && data.level <= 9999 &&
+             data.gamesPlayed is number && data.gamesPlayed >= 0 && data.gamesPlayed <= 1000000 &&
+             data.wins is number && data.wins >= 0 && data.wins <= 1000000 &&
+             data.highestCombo is number && data.highestCombo >= 0 && data.highestCombo <= 10000 &&
+             data.accuracy is number && data.accuracy >= 0 && data.accuracy <= 100 &&
+             data.totalAnswered is number && data.totalAnswered >= 0 && data.totalAnswered <= 1000000 &&
+             data.isGuest is bool &&
+             data.hasPassword is bool &&
+             data.unlockedAchievements is list && data.unlockedAchievements.size() <= 50 &&
+             (data.unlockedAchievements.size() == 0 || data.unlockedAchievements[0] is string) &&
+             data.modesPlayed is list && data.modesPlayed.size() <= 20 &&
+             (data.modesPlayed.size() == 0 || data.modesPlayed[0] is string) &&
+             data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    // 5. Unique Username Reservations
+    function isValidUsernameReservation(data) {
+      return data.keys().hasAll(['playerId', 'displayName', 'hasPassword', 'updatedAt']) &&
+             data.keys().hasOnly(['playerId', 'displayName', 'hasPassword', 'updatedAt']) &&
+             isValidId(data.playerId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
+             data.hasPassword is bool &&
+             data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    // 6. Isolated Salted Password Verifiers (no list access, no PII)
+    function isValidAccountCredential(data) {
+      return data.keys().hasAll(['playerId', 'salt', 'passwordHash', 'updatedAt']) &&
+             data.keys().hasOnly(['playerId', 'salt', 'passwordHash', 'updatedAt']) &&
+             isValidId(data.playerId) &&
+             data.salt is string && data.salt.size() >= 16 && data.salt.size() <= 64 && data.salt.matches('^[a-f0-9]+$') &&
+             data.passwordHash is string && data.passwordHash.size() == 64 && data.passwordHash.matches('^[a-f0-9]+$') &&
+             data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    // 7. Live Online Presence Heartbeats
+    function isValidOnlinePresence(data) {
+      return data.keys().hasAll(['id', 'name', 'avatar', 'totalPoints', 'level', 'status', 'isGuest', 'lastActive']) &&
+             data.keys().hasOnly(['id', 'name', 'avatar', 'totalPoints', 'level', 'status', 'isGuest', 'lastActive']) &&
+             isValidId(data.id) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             data.avatar is string && data.avatar.size() >= 1 && data.avatar.size() <= 64 &&
+             data.totalPoints is number && data.totalPoints >= 0 && data.totalPoints <= 10000000 &&
+             data.level is number && data.level >= 1 && data.level <= 9999 &&
+             data.status is string && data.status.size() >= 1 && data.status.size() <= 80 &&
+             data.isGuest is bool &&
+             data.lastActive is number && data.lastActive >= 0;
+    }
+
+    // 8. Live Score Ticker Events
+    function isValidScoreEvent(data) {
+      return data.keys().hasAll(['id', 'userId', 'userName', 'avatar', 'pointsAdded', 'gameMode', 'totalPoints', 'timestamp']) &&
+             data.keys().hasOnly(['id', 'userId', 'userName', 'avatar', 'pointsAdded', 'gameMode', 'totalPoints', 'timestamp']) &&
+             isValidId(data.id) &&
+             isValidId(data.userId) &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 40 &&
+             data.avatar is string && data.avatar.size() >= 1 && data.avatar.size() <= 64 &&
+             data.pointsAdded is number && data.pointsAdded >= 1 && data.pointsAdded <= 100000 &&
+             data.gameMode is string && data.gameMode.size() >= 1 && data.gameMode.size() <= 80 &&
+             data.totalPoints is number && data.totalPoints >= 0 && data.totalPoints <= 10000000 &&
+             data.timestamp is number && data.timestamp >= 0;
+    }
+
+    // 9. Real-Time 1v1 Battle Matchmaking Queue
+    function isValidBattleQueueEntry(data) {
+      return data.keys().hasAll([
+               'queueId', 'userId', 'name', 'avatar', 'level',
+               'status', 'matchedRoomId', 'waitingSince', 'lastActive'
+             ]) &&
+             data.keys().hasOnly([
+               'queueId', 'userId', 'name', 'avatar', 'level',
+               'status', 'matchedRoomId', 'waitingSince', 'lastActive'
+             ]) &&
+             isValidId(data.queueId) &&
+             isValidId(data.userId) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             data.avatar is string && data.avatar.size() >= 1 && data.avatar.size() <= 64 &&
+             data.level is number && data.level >= 1 && data.level <= 9999 &&
+             data.status in ['waiting', 'matched'] &&
+             data.matchedRoomId is string && data.matchedRoomId.size() <= 128 &&
+             data.waitingSince is number && data.waitingSince >= 0 &&
+             data.lastActive is number && data.lastActive >= 0;
+    }
+
+    // 10. Real-Time 1v1 Battle Rooms
+    function isValidBattleRoom(data) {
+      return data.keys().hasAll([
+               'roomId', 'status', 'isPvP', 'roomCode', 'hostId',
+               'players', 'questions', 'startTime', 'winnerId', 'opponentLeft', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'roomId', 'status', 'isPvP', 'roomCode', 'hostId',
+               'players', 'questions', 'startTime', 'winnerId', 'opponentLeft', 'updatedAt'
+             ]) &&
+             isValidId(data.roomId) &&
+             data.status in ['waiting', 'playing', 'ended'] &&
+             data.isPvP is bool && data.isPvP == true &&
+             data.roomCode is string && data.roomCode.size() <= 16 &&
+             isValidId(data.hostId) &&
+             data.players is map && data.players.size() >= 1 && data.players.size() <= 2 &&
+             data.questions is list && data.questions.size() <= 10 &&
+             data.startTime is number && data.startTime >= 0 &&
+             data.winnerId is string && data.winnerId.size() <= 128 &&
+             data.opponentLeft is bool &&
+             data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    // 11. Write-Only Cryptographic Admin Action Verification
+    function isFirebaseEmailAdmin() {
+      return request.auth != null &&
+             request.auth.token.email == 'xox89m97@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isValidAdminVerification(data) {
+      return data.keys().hasAll(['proof', 'targetId', 'timestamp']) &&
+             data.keys().hasOnly(['proof', 'targetId', 'timestamp']) &&
+             data.proof is string && data.proof.size() == 64 && data.proof.matches('^[a-f0-9]+$') &&
+             isValidId(data.targetId) &&
+             data.timestamp is number && data.timestamp >= 0 &&
+             hashing.sha256(data.proof.toUtf8()).toBase64() == 'i+eiNO/jCXCfnbd4jDl/2ZZrybRbX7HS6rhikAy7UgQ=';
+    }
+
     match /play_logs/{logId} {
-      // Append-only analytics log collection for learning curve analysis & CSV export
-      allow create: if isValidId(logId) && isValidPlayLog(request.resource.data);
+      allow create: if isValidId(logId) && isValidPlayLog(incoming());
       allow read: if true;
       allow update, delete: if false;
     }
 
     match /reviews/{reviewId} {
-      // Public review and rating collection with open submission for all players (guest & auth)
       allow read: if true;
-      allow create: if isValidId(reviewId) && isValidReview(request.resource.data);
+      allow create: if isValidId(reviewId) && isValidReview(incoming());
+      allow update: if false;
+      allow delete: if isValidId(reviewId) && (
+        isFirebaseEmailAdmin() ||
+        existsAfter(/databases/$(database)/documents/admin_verifications/$(reviewId))
+      );
+    }
+
+    match /admin_verifications/{actionId} {
+      // Strictly write-only: proof is never readable by any client
+      allow read: if false;
+      allow create: if isValidId(actionId) &&
+                       isValidAdminVerification(incoming()) &&
+                       incoming().targetId == actionId;
       allow update, delete: if false;
     }
 
     match /assessment_results/{resultId} {
-      // Append-only Pre-Test and 10-minute Post-Test comparison results
       allow read: if true;
-      allow create: if isValidId(resultId) && isValidAssessmentResult(request.resource.data);
+      allow create: if isValidId(resultId) && isValidAssessmentResult(incoming());
       allow update, delete: if false;
+    }
+
+    match /players/{playerId} {
+      allow read: if true;
+      allow create: if isValidId(playerId) &&
+                       isValidPlayerProfile(incoming()) &&
+                       incoming().id == playerId;
+      allow update: if isValidId(playerId) &&
+                       isValidPlayerProfile(incoming()) &&
+                       incoming().id == existing().id &&
+                       (
+                         // Score & progression sync
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'totalPoints', 'level', 'gamesPlayed', 'wins', 'highestCombo',
+                           'accuracy', 'totalAnswered', 'unlockedAchievements', 'modesPlayed', 'updatedAt'
+                         ]) ||
+                         // Profile update or upgrade to password account
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'nameKey', 'avatar', 'isGuest', 'hasPassword', 'updatedAt'
+                         ]) ||
+                         // Combined profile & stats sync
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'name', 'nameKey', 'avatar', 'totalPoints', 'level', 'gamesPlayed', 'wins',
+                           'highestCombo', 'accuracy', 'totalAnswered', 'isGuest', 'hasPassword',
+                           'unlockedAchievements', 'modesPlayed', 'updatedAt'
+                         ])
+                       );
+      // Allow deleting guest profiles only when migrating into a registered account
+      allow delete: if isValidId(playerId) && existing().isGuest == true && existing().hasPassword == false;
+    }
+
+    match /usernames/{usernameKey} {
+      allow get: if isValidHexKey(usernameKey);
+      allow list: if false;
+      allow create: if isValidHexKey(usernameKey) && isValidUsernameReservation(incoming());
+      allow update: if isValidHexKey(usernameKey) &&
+                       isValidUsernameReservation(incoming()) &&
+                       incoming().playerId == existing().playerId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'hasPassword', 'updatedAt']);
+      allow delete: if isValidHexKey(usernameKey) && existing().hasPassword == false;
+    }
+
+    match /account_credentials/{usernameKey} {
+      allow get: if isValidHexKey(usernameKey);
+      allow list: if false;
+      allow create: if isValidHexKey(usernameKey) && isValidAccountCredential(incoming());
+      allow update: if isValidHexKey(usernameKey) &&
+                       isValidAccountCredential(incoming()) &&
+                       incoming().playerId == existing().playerId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['salt', 'passwordHash', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /online_presence/{userId} {
+      allow read: if true;
+      allow create: if isValidId(userId) &&
+                       isValidOnlinePresence(incoming()) &&
+                       incoming().id == userId;
+      allow update: if isValidId(userId) &&
+                       isValidOnlinePresence(incoming()) &&
+                       incoming().id == existing().id &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'avatar', 'totalPoints', 'level', 'status', 'isGuest', 'lastActive'
+                       ]);
+      allow delete: if isValidId(userId);
+    }
+
+    match /score_events/{eventId} {
+      allow read: if true;
+      allow create: if isValidId(eventId) &&
+                       isValidScoreEvent(incoming()) &&
+                       incoming().id == eventId;
+      allow update, delete: if false;
+    }
+
+    match /battle_queue/{queueId} {
+      allow read: if true;
+      allow create: if isValidId(queueId) &&
+                       isValidBattleQueueEntry(incoming()) &&
+                       incoming().queueId == queueId &&
+                       incoming().status == 'waiting' &&
+                       incoming().matchedRoomId == '';
+      allow update: if isValidId(queueId) &&
+                       isValidBattleQueueEntry(incoming()) &&
+                       incoming().queueId == existing().queueId &&
+                       incoming().userId == existing().userId &&
+                       existing().status == 'waiting' &&
+                       (
+                         // Queue heartbeat
+                         (incoming().status == 'waiting' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['lastActive'])) ||
+                         // Atomic matchmaking lock (terminal transition waiting -> matched)
+                         (incoming().status == 'matched' &&
+                          isValidId(incoming().matchedRoomId) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'matchedRoomId', 'lastActive']))
+                       );
+      allow delete: if isValidId(queueId);
+    }
+
+    match /battle_rooms/{roomId} {
+      allow read: if true;
+      allow create: if isValidId(roomId) &&
+                       isValidBattleRoom(incoming()) &&
+                       incoming().roomId == roomId &&
+                       incoming().status in ['waiting', 'playing'];
+      allow update: if isValidId(roomId) &&
+                       isValidBattleRoom(incoming()) &&
+                       incoming().roomId == existing().roomId &&
+                       incoming().hostId == existing().hostId &&
+                       existing().status != 'ended' &&
+                       (
+                         // Action 1: Second player joins waiting private room -> starts match
+                         (existing().status == 'waiting' &&
+                          incoming().status == 'playing' &&
+                          incoming().players.size() == 2 &&
+                          incoming().questions.size() > 0 &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'players', 'questions', 'startTime', 'updatedAt'])) ||
+                         // Action 2: Player answers a question during active match
+                         (existing().status == 'playing' &&
+                          incoming().status in ['playing', 'ended'] &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['players', 'status', 'winnerId', 'updatedAt'])) ||
+                         // Action 3: Player leaves active match early
+                         (existing().status == 'playing' &&
+                          incoming().status == 'ended' &&
+                          incoming().opponentLeft == true &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'winnerId', 'opponentLeft', 'players', 'updatedAt']))
+                       );
+      allow delete: if isValidId(roomId) && existing().status == 'waiting';
     }
   }
 }

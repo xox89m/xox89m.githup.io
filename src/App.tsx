@@ -13,6 +13,7 @@ import { AuthModal } from './components/AuthModal';
 import { AudioSettingsModal } from './components/AudioSettingsModal';
 import { AnalyticsModal } from './components/AnalyticsModal';
 import { RatingReviewModal } from './components/RatingReviewModal';
+import { deleteGameReviewAsAdmin } from './services/reviewService';
 import { MusicPlayer } from './components/MusicPlayer';
 import { AchievementUnlockToast } from './components/AchievementUnlockToast';
 import { GuideModal } from './components/GuideModal';
@@ -58,8 +59,13 @@ import { PlayerAvatar, AchievementIcon } from './components/AppIcons';
 export default function App() {
   const {
     user,
+    isAdmin,
     registerWithPassword,
     loginWithPassword,
+    signInWithGooglePopup,
+    loginAsAdmin,
+    logoutAdmin,
+    getAdminProof,
     setAccountPassword,
     checkUsernameAvailability,
     loginWithGoogle,
@@ -74,6 +80,10 @@ export default function App() {
     recordExplorer,
     recordReview
   } = useAuth();
+
+  const handleDeleteReview = (reviewId: string) => {
+    return deleteGameReviewAsAdmin(reviewId, getAdminProof());
+  };
   const {
     leaderboard,
     onlineUsers,
@@ -1388,10 +1398,11 @@ export default function App() {
         latestEvent={latestEvent}
         onRefresh={fetchLeaderboard}
         isConnected={isConnected}
+        isAdmin={isAdmin}
         onViewAnalytics={(targetUserId) => {
           soundManager.playClick();
           setShowLeaderboard(false);
-          setAnalyticsInitialUserId(targetUserId);
+          setAnalyticsInitialUserId(isAdmin ? targetUserId : user.id);
           setShowAnalytics(true);
         }}
       />
@@ -1400,13 +1411,18 @@ export default function App() {
         isOpen={showAuth}
         onClose={() => setShowAuth(false)}
         user={user}
+        isAdmin={isAdmin}
         onRegisterPassword={registerWithPassword}
         onLoginPassword={loginWithPassword}
+        onSignInGoogle={signInWithGooglePopup}
+        onLoginAdmin={loginAsAdmin}
+        onLogoutAdmin={logoutAdmin}
         onSetPassword={setAccountPassword}
         onCheckUsername={checkUsernameAvailability}
         onLoginGoogle={loginWithGoogle}
         onLogout={logout}
         onUpdateProfile={updateProfile}
+        onDeleteReview={handleDeleteReview}
         initialTab={authModalTab}
         onRecordReview={recordReview}
       />
@@ -1423,7 +1439,9 @@ export default function App() {
         currentUserId={user.id}
         currentUser={user}
         leaderboard={leaderboard}
-        initialSelectedUserId={analyticsInitialUserId}
+        initialSelectedUserId={isAdmin ? analyticsInitialUserId : user.id}
+        isAdmin={isAdmin}
+        onOpenAdminLogin={() => openAuthModal('account')}
       />
 
       {/* Rating and Review System Modal */}
@@ -1431,6 +1449,8 @@ export default function App() {
         isOpen={showRatingModal}
         onClose={() => setShowRatingModal(false)}
         user={user}
+        isAdmin={isAdmin}
+        onDeleteReview={handleDeleteReview}
       />
 
       {/* Persistent & Floating Music Player */}

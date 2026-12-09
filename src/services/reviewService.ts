@@ -1,11 +1,14 @@
-import { collection, doc, setDoc, onSnapshot } from 'firebase/firestore';
+import { collection, doc, setDoc, onSnapshot, writeBatch, query, limit } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { sanitizeDocId } from './onlineAuthService';
 import { Review, ReviewStats } from '../types';
 
 const REVIEWS_COLLECTION = 'reviews';
+const ADMIN_VERIFICATIONS_COLLECTION = 'admin_verifications';
 const LOCAL_REVIEWS_STORAGE_KEY = 'chem_game_reviews_cache';
+const HIDDEN_SEED_REVIEWS_KEY = 'chem_hidden_seed_reviews_v1';
 
-// Curated default community reviews so initial state is welcoming and informative
+// Curated default community review shown only when Firestore has no reviews yet and not hidden
 export const DEFAULT_COMMUNITY_REVIEWS: Review[] = [
   {
     id: 'seed-4',
@@ -18,6 +21,29 @@ export const DEFAULT_COMMUNITY_REVIEWS: Review[] = [
     createdAt: new Date(Date.now() - 3600000 * 48).toISOString()
   }
 ];
+
+function getHiddenSeedIds(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = localStorage.getItem(HIDDEN_SEED_REVIEWS_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function addHiddenSeedId(id: string) {
+  if (typeof window === 'undefined') return;
+  try {
+    const set = getHiddenSeedIds();
+    set.add(id);
+    localStorage.setItem(HIDDEN_SEED_REVIEWS_KEY, JSON.stringify(Array.from(set)));
+  } catch {
+    // ignore
+  }
+}
 
 function isBotReview(rev: Review): boolean {
   const uid = (rev.userId || '').toLowerCase();
@@ -56,19 +82,20 @@ export function calculateReviewStats(reviews: Review[]): ReviewStats {
  * Load cached local reviews from localStorage
  */
 export function getLocalCachedReviews(): Review[] {
-  if (typeof window === 'undefined') return DEFAULT_COMMUNITY_REVIEWS;
+  const hiddenSeeds = getHiddenSeedIds();
+  const visibleDefaults = DEFAULT_COMMUNITY_REVIEWS.filter((r) => !hiddenSeeds.has(r.id || ''));
+  if (typeof window === 'undefined') return visibleDefaults;
   try {
     const raw = localStorage.getItem(LOCAL_REVIEWS_STORAGE_KEY);
-    if (!raw) return DEFAULT_COMMUNITY_REVIEWS;
+    if (!raw) return visibleDefaults;
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      const cleaned = parsed.filter((r: Review) => !isBotReview(r));
-      if (cleaned.length > 0) return cleaned;
+    if (Array.isArray(parsed)) {
+      return parsed.filter((r: Review) => !isBotReview(r) && !hiddenSeeds.has(r.id || ''));
     }
   } catch (err) {
     console.warn('Failed to parse local cached reviews', err);
   }
-  return DEFAULT_COMMUNITY_REVIEWS;
+  return visibleDefaults;
 }
 
 /**
@@ -100,7 +127,6 @@ export async function submitGameReview(data: {
   const sanitizedUserAvatar = (data.userAvatar || 'star').slice(0, 64);
   const nowIso = new Date().toISOString();
 
-  // Create clean Firestore document ID
   const reviewId = `rev_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
 
   const reviewPayload: Review = {
@@ -114,13 +140,11 @@ export async function submitGameReview(data: {
     createdAt: nowIso
   };
 
-  // Immediate local cache update for snappy feedback
   const existingLocal = getLocalCachedReviews();
   const updatedLocal = [reviewPayload, ...existingLocal.filter((r) => r.id !== reviewId)];
   saveLocalReviews(updatedLocal);
 
   try {
-    // Save to Firestore reviews collection
     const reviewDocRef = doc(db, REVIEWS_COLLECTION, reviewId);
     await setDoc(reviewDocRef, {
       userId: reviewPayload.userId,
@@ -134,7 +158,6 @@ export async function submitGameReview(data: {
 
     return reviewPayload;
   } catch (error) {
-    // Report using standardized error handler per Firebase skill
     console.warn('Firestore review submission error, cached locally:', error);
     try {
       handleFirestoreError(error, OperationType.CREATE, REVIEWS_COLLECTION);
@@ -146,21 +169,65 @@ export async function submitGameReview(data: {
 }
 
 /**
- * Subscribe to real-time reviews from Firestore
+ * Permanently delete a review from Firestore (Admin-only via atomic cryptographic proof batch).
+ */
+export async function deleteGameReviewAsAdmin(
+  reviewId: string,
+  adminProof: string | null
+): Promise<{ ok: boolean; error?: string }> {
+  if (!reviewId || !adminProof) {
+    return { ok: false, error: 'ต้องเข้าสู่ระบบแอดมินก่อนจึงจะลบรีวิวได้' };
+  }
+
+  // Handle removing local seed review cleanly
+  if (reviewId.startsWith('seed-')) {
+    addHiddenSeedId(reviewId);
+    const nextLocal = getLocalCachedReviews().filter((r) => r.id !== reviewId);
+    saveLocalReviews(nextLocal);
+    return { ok: true };
+  }
+
+  const safeReviewId = sanitizeDocId(reviewId);
+  try {
+    const batch = writeBatch(db);
+    // Write-only verification proof checked via SHA-256 in firestore.rules
+    batch.set(doc(db, ADMIN_VERIFICATIONS_COLLECTION, safeReviewId), {
+      proof: adminProof,
+      targetId: safeReviewId,
+      timestamp: Date.now()
+    });
+    batch.delete(doc(db, REVIEWS_COLLECTION, safeReviewId));
+    await batch.commit();
+
+    const nextLocal = getLocalCachedReviews().filter((r) => r.id !== safeReviewId);
+    saveLocalReviews(nextLocal);
+    return { ok: true };
+  } catch (error) {
+    try {
+      handleFirestoreError(error, OperationType.DELETE, `${REVIEWS_COLLECTION}/${safeReviewId}`);
+    } catch {
+      // handled below
+    }
+    return { ok: false, error: 'ไม่สามารถลบรีวิวได้ กรุณาตรวจสอบสิทธิ์แอดมินแล้วลองใหม่' };
+  }
+}
+
+/**
+ * Subscribe to real-time reviews from Firestore (bounded with limit 100)
  */
 export function subscribeToGameReviews(
   onUpdate: (reviews: Review[], stats: ReviewStats) => void
 ): () => void {
-  // Initial emission from local cache to prevent layout shift
   const initialCached = getLocalCachedReviews();
   onUpdate(initialCached, calculateReviewStats(initialCached));
 
   try {
-    const reviewsColRef = collection(db, REVIEWS_COLLECTION);
+    const reviewsQuery = query(collection(db, REVIEWS_COLLECTION), limit(100));
 
     const unsubscribe = onSnapshot(
-      reviewsColRef,
+      reviewsQuery,
       (snapshot) => {
+        const hiddenSeeds = getHiddenSeedIds();
         const firestoreReviews: Review[] = [];
         snapshot.forEach((docSnap) => {
           const d = docSnap.data();
@@ -179,20 +246,18 @@ export function subscribeToGameReviews(
           }
         });
 
-        // Sort newest first
         firestoreReviews.sort((a, b) => {
           const timeA = new Date(a.timestamp).getTime() || 0;
           const timeB = new Date(b.timestamp).getTime() || 0;
           return timeB - timeA;
         });
 
-        // Merge with seed reviews if collection has fewer items, avoiding duplicates
-        const seenIds = new Set(firestoreReviews.map((r) => r.id));
         const mergedList = [...firestoreReviews];
-
-        for (const seed of DEFAULT_COMMUNITY_REVIEWS) {
-          if (!seenIds.has(seed.id)) {
-            mergedList.push(seed);
+        if (mergedList.length === 0) {
+          for (const seed of DEFAULT_COMMUNITY_REVIEWS) {
+            if (!hiddenSeeds.has(seed.id || '')) {
+              mergedList.push(seed);
+            }
           }
         }
 
@@ -205,7 +270,6 @@ export function subscribeToGameReviews(
         try {
           handleFirestoreError(error, OperationType.GET, REVIEWS_COLLECTION);
         } catch {
-          // Keep using cached data
           const cached = getLocalCachedReviews();
           onUpdate(cached, calculateReviewStats(cached));
         }

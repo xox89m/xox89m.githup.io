@@ -3,6 +3,21 @@ import { UserProfile, BattleRoomState, BattleLobbyState } from '../types';
 import confetti from 'canvas-confetti';
 import { soundManager } from '../utils/audio';
 import { trackAnswerEvent } from '../services/analytics';
+import { sanitizeDocId } from '../services/onlineAuthService';
+import {
+  subscribeToBattleLobby,
+  startRandomMatchmakingFirestore,
+  challengeWaitingPlayerFirestore,
+  refreshQueueHeartbeatFirestore,
+  cancelQueueEntryFirestore,
+  subscribeToQueueMatch,
+  createPrivateBattleRoomFirestore,
+  joinPrivateBattleRoomFirestore,
+  deleteWaitingPrivateRoomFirestore,
+  subscribeToBattleRoom,
+  submitBattleAnswerFirestore,
+  leaveBattleRoomFirestore
+} from '../services/onlineBattleService';
 import {
   Swords,
   Clock,
@@ -44,11 +59,13 @@ export const ModeRealtimeBattle: React.FC<Props> = ({
   onUpdateStatus,
   onlineCount = 1
 }) => {
+  const safeMyId = sanitizeDocId(user.id);
   const [matchStatus, setMatchStatus] = useState<'idle' | 'searching' | 'playing' | 'ended'>('idle');
   const [wsStatus, setWsStatus] = useState<'connecting' | 'connected' | 'disconnected'>('connecting');
   const [roomState, setRoomState] = useState<BattleRoomState | null>(null);
-  const [myPlayerId, setMyPlayerId] = useState<string>(user.id);
+  const [myPlayerId, setMyPlayerId] = useState<string>(safeMyId);
   const [myQueueId, setMyQueueId] = useState<string | null>(null);
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [lobbyState, setLobbyState] = useState<BattleLobbyState>({
     waitingPlayers: [],
     activeBattleCount: 0,
@@ -72,182 +89,130 @@ export const ModeRealtimeBattle: React.FC<Props> = ({
   const [timeLeft, setTimeLeft] = useState(15);
   const [matchResultHandled, setMatchResultHandled] = useState(false);
 
-  const wsRef = useRef<WebSocket | null>(null);
-  const reconnectTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const pingIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const nextQuestionTimerRef = useRef<NodeJS.Timeout | null>(null);
   const questionStartTimeRef = useRef<number>(Date.now());
   const matchStatusRef = useRef(matchStatus);
-  const pendingPayloadRef = useRef<Record<string, unknown> | null>(null);
+  const myQueueIdRef = useRef<string | null>(null);
+  const activeRoomIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     matchStatusRef.current = matchStatus;
   }, [matchStatus]);
 
-  // Helper to send WS message (or queue it until socket opens)
-  const sendWsMessage = useCallback((payload: Record<string, unknown>) => {
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(payload));
-      return true;
-    }
-    pendingPayloadRef.current = payload;
-    return false;
-  }, []);
-
-  // Fetch initial lobby state via REST as immediate snapshot
   useEffect(() => {
-    fetch('/api/battle/lobby')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.lobby) {
-          setLobbyState(data.lobby);
-        }
-      })
-      .catch(() => {
-        // ignore
-      });
-  }, []);
+    myQueueIdRef.current = myQueueId;
+  }, [myQueueId]);
 
-  // Auto-reconnecting WebSocket connection to /ws/battle
   useEffect(() => {
-    let isMounted = true;
+    activeRoomIdRef.current = activeRoomId;
+  }, [activeRoomId]);
 
-    function connect() {
-      if (!isMounted || typeof window === 'undefined') return;
-      setWsStatus('connecting');
+  useEffect(() => {
+    setMyPlayerId(safeMyId);
+  }, [safeMyId]);
 
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws/battle`;
+  const enterPlayingRoom = useCallback((room: BattleRoomState) => {
+    if (nextQuestionTimerRef.current) clearTimeout(nextQuestionTimerRef.current);
+    if (timerRef.current) clearInterval(timerRef.current);
 
-      try {
-        const ws = new WebSocket(wsUrl);
-        wsRef.current = ws;
+    setMyPlayerId(safeMyId);
+    setActiveRoomId(room.roomId);
+    setRoomState(room);
+    setMyQueueId(null);
+    setCreatedRoomCode(null);
+    setErrorMsg(null);
+    setMatchResultHandled(false);
+    setCurrentQIndex(0);
+    setSelectedOption(null);
+    setIsAnswered(false);
+    setFeedback(null);
+    setTimeLeft(15);
+    setMatchStatus('playing');
+    soundManager.playBattleStart();
+    onUpdateStatus?.('กำลังดวลสด 1v1');
+  }, [safeMyId, onUpdateStatus]);
 
-        ws.onopen = () => {
-          if (!isMounted) return;
-          setWsStatus('connected');
-          setErrorMsg(null);
-          ws.send(JSON.stringify({ type: 'battle:lobby:subscribe' }));
-
-          if (pendingPayloadRef.current) {
-            ws.send(JSON.stringify(pendingPayloadRef.current));
-            pendingPayloadRef.current = null;
-          }
-        };
-
-        ws.onmessage = (event) => {
-          if (!isMounted) return;
-          try {
-            const data = JSON.parse(event.data);
-
-            if (data.type === 'battle:lobby' && data.lobby) {
-              setLobbyState(data.lobby);
-            } else if (data.type === 'battle:queued') {
-              setMyQueueId(data.queueId || null);
-              setCreatedRoomCode(null);
-              setErrorMsg(null);
-              setMatchStatus('searching');
-              setWaitSeconds(0);
-              onUpdateStatus?.('กำลังหาคู่ดวลสด');
-            } else if (data.type === 'battle:room-created') {
-              setCreatedRoomCode(data.roomCode || null);
-              setMyQueueId(null);
-              setErrorMsg(null);
-              setMatchStatus('searching');
-              setWaitSeconds(0);
-              onUpdateStatus?.(`รอเพื่อนในห้อง ${data.roomCode}`);
-            } else if (data.type === 'battle:matched' && data.room) {
-              const room: BattleRoomState = data.room;
-              if (nextQuestionTimerRef.current) clearTimeout(nextQuestionTimerRef.current);
-              if (timerRef.current) clearInterval(timerRef.current);
-
-              setMyPlayerId(data.myPlayerId || user.id);
-              setRoomState(room);
-              setMyQueueId(null);
-              setCreatedRoomCode(null);
-              setErrorMsg(null);
-              setMatchResultHandled(false);
-              setCurrentQIndex(0);
-              setSelectedOption(null);
-              setIsAnswered(false);
-              setFeedback(null);
-              setTimeLeft(15);
-              setMatchStatus('playing');
-              soundManager.playBattleStart();
-              onUpdateStatus?.('กำลังดวลสด 1v1');
-            } else if (data.type === 'battle:state' && data.room) {
-              const room: BattleRoomState = data.room;
-              setRoomState(room);
-
-              if (room.status === 'playing' && matchStatusRef.current !== 'playing') {
-                soundManager.playBattleStart();
-                setMatchStatus('playing');
-              } else if (room.status === 'ended') {
-                if (timerRef.current) clearInterval(timerRef.current);
-                if (nextQuestionTimerRef.current) clearTimeout(nextQuestionTimerRef.current);
-                setMatchStatus('ended');
-              }
-            } else if (data.type === 'battle:cancelled') {
-              setMyQueueId(null);
-              setCreatedRoomCode(null);
-              setMatchStatus('idle');
-              onUpdateStatus?.('พร้อมลุยเกมเคมี');
-            } else if (data.type === 'battle:error') {
-              setErrorMsg(data.message || 'เกิดข้อผิดพลาดในการเชื่อมต่อห้อง');
-              if (matchStatusRef.current === 'searching') {
-                setMatchStatus('idle');
-                setMyQueueId(null);
-                setCreatedRoomCode(null);
-              }
-            }
-          } catch (e) {
-            console.error('WS parse error:', e);
-          }
-        };
-
-        ws.onclose = () => {
-          if (!isMounted) return;
-          setWsStatus('disconnected');
-          reconnectTimerRef.current = setTimeout(() => {
-            if (isMounted) connect();
-          }, 2500);
-        };
-
-        ws.onerror = () => {
-          ws.close();
-        };
-      } catch {
-        setWsStatus('disconnected');
-        reconnectTimerRef.current = setTimeout(() => {
-          if (isMounted) connect();
-        }, 2500);
+  // 1. Subscribe to Firebase Firestore real-time Battle Lobby (waiting queue + active rooms)
+  useEffect(() => {
+    const unsubLobby = subscribeToBattleLobby(
+      ({ waitingPlayers, activeBattleCount }) => {
+        setLobbyState({
+          waitingPlayers,
+          activeBattleCount,
+          onlineCount
+        });
+      },
+      (connected) => {
+        setWsStatus(connected ? 'connected' : 'disconnected');
       }
-    }
-
-    connect();
-
-    // Heartbeat ping every 20s to keep WebSocket alive while waiting in queue
-    pingIntervalRef.current = setInterval(() => {
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: 'battle:ping' }));
-      }
-    }, 20000);
+    );
 
     return () => {
-      isMounted = false;
-      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
-      if (pingIntervalRef.current) clearInterval(pingIntervalRef.current);
+      unsubLobby();
+    };
+  }, [onlineCount]);
+
+  // 2. When waiting in random queue, send heartbeat every 20s and listen for instant match
+  useEffect(() => {
+    if (!myQueueId) return;
+
+    const unsubMatch = subscribeToQueueMatch(myQueueId, (matchedRoomId) => {
+      setMyQueueId(null);
+      setActiveRoomId(matchedRoomId);
+    });
+
+    const heartbeat = setInterval(() => {
+      refreshQueueHeartbeatFirestore(myQueueId);
+    }, 20_000);
+
+    return () => {
+      unsubMatch();
+      clearInterval(heartbeat);
+    };
+  }, [myQueueId]);
+
+  // 3. Subscribe to active battle room (both waiting private rooms and playing matches)
+  useEffect(() => {
+    if (!activeRoomId) return;
+
+    const unsubRoom = subscribeToBattleRoom(activeRoomId, (room) => {
+      setRoomState(room);
+
+      if (room.status === 'playing' && matchStatusRef.current !== 'playing' && matchStatusRef.current !== 'ended') {
+        enterPlayingRoom(room);
+      } else if (room.status === 'ended') {
+        if (timerRef.current) clearInterval(timerRef.current);
+        if (nextQuestionTimerRef.current) clearTimeout(nextQuestionTimerRef.current);
+        setMatchStatus('ended');
+      }
+    });
+
+    return () => {
+      unsubRoom();
+    };
+  }, [activeRoomId, enterPlayingRoom]);
+
+  // Cleanup queue / active room on unmount or tab close
+  useEffect(() => {
+    const cleanupOnExit = () => {
+      if (myQueueIdRef.current) {
+        cancelQueueEntryFirestore(myQueueIdRef.current);
+      }
+      if (activeRoomIdRef.current && (matchStatusRef.current === 'searching' || matchStatusRef.current === 'playing')) {
+        leaveBattleRoomFirestore(activeRoomIdRef.current, safeMyId);
+      }
+    };
+
+    window.addEventListener('beforeunload', cleanupOnExit);
+    return () => {
+      window.removeEventListener('beforeunload', cleanupOnExit);
       if (timerRef.current) clearInterval(timerRef.current);
       if (nextQuestionTimerRef.current) clearTimeout(nextQuestionTimerRef.current);
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: 'battle:leave' }));
-      }
-      wsRef.current?.close();
+      cleanupOnExit();
       onUpdateStatus?.('พร้อมลุยเกมเคมี');
     };
-  }, [user.id, onUpdateStatus]);
+  }, [safeMyId, onUpdateStatus]);
 
   // Live elapsed timer while waiting in real queue / room
   useEffect(() => {
@@ -268,11 +233,13 @@ export const ModeRealtimeBattle: React.FC<Props> = ({
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  // Start real online random matchmaking
-  const handleStartMatchmaking = () => {
+  // Start real online random matchmaking (Firebase Firestore atomic pairing)
+  const handleStartMatchmaking = async () => {
     soundManager.playClick();
     setErrorMsg(null);
     setCreatedRoomCode(null);
+    setActiveRoomId(null);
+    setRoomState(null);
     setMatchStatus('searching');
     setWaitSeconds(0);
     setMatchResultHandled(false);
@@ -281,38 +248,59 @@ export const ModeRealtimeBattle: React.FC<Props> = ({
     setFeedback(null);
     setCurrentQIndex(0);
     setTimeLeft(15);
+    onUpdateStatus?.('กำลังหาคู่ดวลสด');
 
-    sendWsMessage({
-      type: 'battle:matchmake',
-      user
-    });
+    const res = await startRandomMatchmakingFirestore(user);
+    if ('error' in res) {
+      setMatchStatus('idle');
+      setErrorMsg(res.error);
+      onUpdateStatus?.('พร้อมลุยเกมเคมี');
+      return;
+    }
+
+    if ('room' in res) {
+      enterPlayingRoom(res.room);
+    } else if ('queueId' in res) {
+      setMyQueueId(res.queueId);
+    }
   };
 
   // Challenge a specific real player currently waiting in the lobby
-  const handleChallengePlayer = (targetQueueId: string) => {
-    soundManager.playClick();
-    setErrorMsg(null);
-    sendWsMessage({
-      type: 'battle:challenge',
-      targetQueueId,
-      user
-    });
-  };
-
-  // Create a 4-character private room code to play with a friend
-  const handleCreatePrivateRoom = () => {
+  const handleChallengePlayer = async (targetQueueId: string) => {
     soundManager.playClick();
     setErrorMsg(null);
     setMatchStatus('searching');
+
+    const res = await challengeWaitingPlayerFirestore(targetQueueId, user);
+    if (res.ok && res.room) {
+      enterPlayingRoom(res.room);
+    } else {
+      setMatchStatus('idle');
+      setErrorMsg(res.error || 'ไม่สามารถท้าดวลได้ กรุณาลองใหม่');
+    }
+  };
+
+  // Create a 4-character private room code to play with a friend
+  const handleCreatePrivateRoom = async () => {
+    soundManager.playClick();
+    setErrorMsg(null);
+    setMyQueueId(null);
+    setMatchStatus('searching');
     setWaitSeconds(0);
-    sendWsMessage({
-      type: 'battle:create-room',
-      user
-    });
+
+    const res = await createPrivateBattleRoomFirestore(user);
+    if (res.ok && res.roomId && res.roomCode) {
+      setActiveRoomId(res.roomId);
+      setCreatedRoomCode(res.roomCode);
+      onUpdateStatus?.(`รอเพื่อนในห้อง ${res.roomCode}`);
+    } else {
+      setMatchStatus('idle');
+      setErrorMsg(res.error || 'ไม่สามารถสร้างห้องส่วนตัวได้');
+    }
   };
 
   // Join a friend's private room by 4-character code
-  const handleJoinPrivateRoom = (e: React.FormEvent) => {
+  const handleJoinPrivateRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = joinCodeInput.trim().toUpperCase();
     if (cleaned.length < 4) {
@@ -321,21 +309,34 @@ export const ModeRealtimeBattle: React.FC<Props> = ({
     }
     soundManager.playClick();
     setErrorMsg(null);
-    sendWsMessage({
-      type: 'battle:join-room',
-      roomCode: cleaned,
-      user
-    });
+
+    const res = await joinPrivateBattleRoomFirestore(cleaned, user);
+    if (res.ok && res.room) {
+      setJoinCodeInput('');
+      enterPlayingRoom(res.room);
+    } else {
+      setErrorMsg(res.error || 'ไม่สามารถเข้าห้องได้ กรุณาตรวจสอบรหัส');
+    }
   };
 
   // Cancel matchmaking / close waiting room
-  const handleCancelSearch = () => {
+  const handleCancelSearch = async () => {
     soundManager.playClick();
+    const qId = myQueueIdRef.current;
+    const rId = activeRoomIdRef.current;
     setMatchStatus('idle');
     setMyQueueId(null);
+    setActiveRoomId(null);
     setCreatedRoomCode(null);
+    setRoomState(null);
     setErrorMsg(null);
-    sendWsMessage({ type: 'battle:cancel' });
+
+    if (qId) {
+      await cancelQueueEntryFirestore(qId);
+    }
+    if (rId) {
+      await deleteWaitingPrivateRoomFirestore(rId);
+    }
     onUpdateStatus?.('พร้อมลุยเกมเคมี');
   };
 
@@ -347,9 +348,16 @@ export const ModeRealtimeBattle: React.FC<Props> = ({
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  const handleBackClick = () => {
+  const handleBackClick = async () => {
     soundManager.playClick();
-    sendWsMessage({ type: 'battle:leave' });
+    if (myQueueIdRef.current) {
+      await cancelQueueEntryFirestore(myQueueIdRef.current);
+      setMyQueueId(null);
+    }
+    if (activeRoomIdRef.current && (matchStatusRef.current === 'searching' || matchStatusRef.current === 'playing')) {
+      await leaveBattleRoomFirestore(activeRoomIdRef.current, safeMyId);
+      setActiveRoomId(null);
+    }
     onUpdateStatus?.('พร้อมลุยเกมเคมี');
     onBackToMenu();
   };
@@ -373,6 +381,28 @@ export const ModeRealtimeBattle: React.FC<Props> = ({
 
     const timeSpentSec = Math.floor((Date.now() - questionStartTimeRef.current) / 1000);
 
+    // Optimistic local score & combo update so player feels 0ms local delay
+    setRoomState((prev) => {
+      if (!prev || !prev.players[myPlayerId]) return prev;
+      const curP = prev.players[myPlayerId];
+      const nextCombo = isCorrect ? (curP.combo || 0) + 1 : 0;
+      const speedBonus = isCorrect ? Math.max(0, Math.min(50, Math.round((15 - Math.min(15, Math.max(0, timeSpentSec))) * 3))) : 0;
+      const comboBonus = isCorrect && nextCombo >= 2 ? nextCombo * 15 : 0;
+      const gained = isCorrect ? 100 + speedBonus + comboBonus : 0;
+      return {
+        ...prev,
+        players: {
+          ...prev.players,
+          [myPlayerId]: {
+            ...curP,
+            score: (curP.score || 0) + gained,
+            combo: nextCombo,
+            currentQuestionIndex: Math.max(curP.currentQuestionIndex || 0, currentQIndex + 1)
+          }
+        }
+      };
+    });
+
     trackAnswerEvent({
       userId: user.id || user.name || 'guest',
       questionId: q.id || `battle_q_${currentQIndex}`,
@@ -382,14 +412,14 @@ export const ModeRealtimeBattle: React.FC<Props> = ({
       answerTime: Math.max(0.5, timeSpentSec)
     });
 
-    sendWsMessage({
-      type: 'battle:answer',
-      roomId: roomState.roomId,
-      userId: myPlayerId,
-      questionIndex: currentQIndex,
+    // Sync atomically to Firebase Firestore battle room
+    submitBattleAnswerFirestore(
+      roomState.roomId,
+      myPlayerId,
+      currentQIndex,
       isCorrect,
       timeSpentSec
-    });
+    );
 
     // Advance to next question (or beyond totalQuestions to show waiting-for-opponent state)
     nextQuestionTimerRef.current = setTimeout(() => {
@@ -398,7 +428,7 @@ export const ModeRealtimeBattle: React.FC<Props> = ({
       setFeedback(null);
       setCurrentQIndex((prev) => prev + 1);
     }, 1100);
-  }, [isAnswered, roomState, currentQIndex, user.id, user.name, myPlayerId, sendWsMessage]);
+  }, [isAnswered, roomState, currentQIndex, user.id, user.name, myPlayerId]);
 
   // Timer loop for active question (stops when all questions are answered)
   const totalQuestions = roomState?.questions?.length || 5;
@@ -465,7 +495,7 @@ export const ModeRealtimeBattle: React.FC<Props> = ({
 
   // Real players currently waiting in queue (excluding self)
   const otherWaitingPlayers = lobbyState.waitingPlayers.filter(
-    (p) => p.queueId !== myQueueId
+    (p) => p.queueId !== myQueueId && p.userId !== safeMyId
   );
   const displayOnlineCount = Math.max(onlineCount, lobbyState.onlineCount, 1);
 

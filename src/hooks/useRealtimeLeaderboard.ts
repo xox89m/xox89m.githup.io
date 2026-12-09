@@ -1,9 +1,27 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import {
+  collection,
+  doc,
+  query,
+  orderBy,
+  limit,
+  onSnapshot,
+  getDocs,
+  setDoc,
+  deleteDoc
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType, testFirestoreConnection } from '../lib/firebase';
+import { sanitizeDocId } from '../services/onlineAuthService';
 import { LeaderboardEntry, OnlineUser, LiveScoreEvent, UserProfile } from '../types';
 
-const DEFAULT_LEADERBOARD: LeaderboardEntry[] = [];
+const PLAYERS_COLLECTION = 'players';
+const PRESENCE_COLLECTION = 'online_presence';
+const SCORE_EVENTS_COLLECTION = 'score_events';
+const BATTLE_QUEUE_COLLECTION = 'battle_queue';
 
-const DEFAULT_ONLINE: OnlineUser[] = [];
+const PRESENCE_TTL_MS = 95_000;
+const PRESENCE_HEARTBEAT_MS = 30_000;
+const QUEUE_TTL_MS = 80_000;
 
 const REMOVED_BOT_IDS = new Set([
   'bot-boss-3-1',
@@ -69,10 +87,12 @@ function dedupeLeaderboard(entries: LeaderboardEntry[]): LeaderboardEntry[] {
 }
 
 function dedupeOnlineUsers(users: OnlineUser[]): OnlineUser[] {
+  const now = Date.now();
   const map = new Map<string, OnlineUser>();
   for (const u of users) {
     if (!u || !u.id) continue;
     if (isRemovedBotEntry(u.id, u.name)) continue;
+    if (now - (u.lastActive || 0) > PRESENCE_TTL_MS) continue;
     const prev = map.get(u.id);
     if (!prev || (u.lastActive || 0) >= (prev.lastActive || 0)) {
       map.set(u.id, {
@@ -85,16 +105,18 @@ function dedupeOnlineUsers(users: OnlineUser[]): OnlineUser[] {
 }
 
 export function useRealtimeLeaderboard(user: UserProfile) {
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(DEFAULT_LEADERBOARD);
-  const [onlineUsers, setOnlineUsers] = useState<OnlineUser[]>(DEFAULT_ONLINE);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [onlineUsers, setOnlineUsers] = useState<OnlineUser[]>([]);
   const [latestEvent, setLatestEvent] = useState<LiveScoreEvent | null>(null);
   const [battleWaitingCount, setBattleWaitingCount] = useState<number>(0);
   const [isConnected, setIsConnected] = useState(false);
-  const wsRef = useRef<WebSocket | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  const statusRef = useRef<string>('พร้อมลุยเกมเคมี');
+  const userRef = useRef<UserProfile>(user);
+  userRef.current = user;
 
   const buildUserEntry = useCallback((): LeaderboardEntry => ({
-    id: user.id,
+    id: sanitizeDocId(user.id),
     name: user.name,
     avatar: user.avatar,
     totalPoints: user.totalPoints,
@@ -104,12 +126,20 @@ export function useRealtimeLeaderboard(user: UserProfile) {
     totalAnswered: user.totalAnswered ?? 0
   }), [user.id, user.name, user.avatar, user.totalPoints, user.level, user.wins, user.accuracy, user.totalAnswered]);
 
-  // Sync current real user into leaderboard when they have points, are registered, or already on board
+  // Boot connection check per Firebase integration best practice
   useEffect(() => {
-    setLeaderboard(prev => {
-      const alreadyOnBoard = prev.some(e => e.id === user.id);
+    testFirestoreConnection().then((ok) => {
+      if (ok) setIsConnected(true);
+    });
+  }, []);
+
+  // Keep current real user reflected smoothly on leaderboard when they have points or an account
+  useEffect(() => {
+    setLeaderboard((prev) => {
+      const safeId = sanitizeDocId(user.id);
+      const alreadyOnBoard = prev.some((e) => e.id === safeId);
       const shouldIncludeUser = alreadyOnBoard || user.totalPoints > 0 || !user.isGuest;
-      const others = prev.filter(e => e.id !== user.id && !isRemovedBotEntry(e.id, e.name));
+      const others = prev.filter((e) => e.id !== safeId && !isRemovedBotEntry(e.id, e.name));
       if (!shouldIncludeUser) {
         return dedupeLeaderboard(others);
       }
@@ -117,191 +147,275 @@ export function useRealtimeLeaderboard(user: UserProfile) {
     });
   }, [user.id, user.name, user.avatar, user.totalPoints, user.level, user.wins, user.accuracy, user.totalAnswered, user.isGuest, buildUserEntry]);
 
-  // Fetch live leaderboard via REST (real players only)
+  // One-time refresh helper for manual pull-to-refresh buttons
   const fetchLeaderboard = useCallback(async () => {
     try {
-      const res = await fetch('/api/leaderboard');
-      if (!res.ok) throw new Error('Network response was not ok');
-      const data = await res.json();
-      if (Array.isArray(data.leaderboard)) {
-        const serverList: LeaderboardEntry[] = data.leaderboard.filter(
-          (e: LeaderboardEntry) => !isRemovedBotEntry(e.id, e.name)
-        );
-        const exists = serverList.some(e => e.id === user.id);
-        const shouldIncludeUser = exists || user.totalPoints > 0 || !user.isGuest;
-        const merged = shouldIncludeUser
-          ? [...serverList.filter(e => e.id !== user.id), buildUserEntry()]
-          : serverList;
-        setLeaderboard(dedupeLeaderboard(merged));
-      }
-    } catch {
-      // Offline fallback: keep existing real players without injecting bots
-      setLeaderboard(prev => {
-        const others = prev.filter(e => e.id !== user.id && !isRemovedBotEntry(e.id, e.name));
-        if (user.totalPoints > 0 || !user.isGuest) {
-          return dedupeLeaderboard([...others, buildUserEntry()]);
-        }
-        return dedupeLeaderboard(others);
+      const q = query(
+        collection(db, PLAYERS_COLLECTION),
+        orderBy('totalPoints', 'desc'),
+        limit(50)
+      );
+      const snapshot = await getDocs(q);
+      const list: LeaderboardEntry[] = [];
+      snapshot.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (isRemovedBotEntry(docSnap.id, String(d.name || ''))) return;
+        list.push({
+          id: docSnap.id,
+          name: String(d.name || 'ผู้เล่น'),
+          avatar: String(d.avatar || 'flask'),
+          totalPoints: Number(d.totalPoints || 0),
+          level: Math.max(1, Number(d.level || 1)),
+          wins: Number(d.wins || 0),
+          accuracy: Number(d.accuracy || 0),
+          totalAnswered: Number(d.totalAnswered || 0),
+          unlockedAchievements: Array.isArray(d.unlockedAchievements) ? d.unlockedAchievements : []
+        });
       });
+      const safeId = sanitizeDocId(userRef.current.id);
+      const exists = list.some((e) => e.id === safeId);
+      const shouldInclude = exists || userRef.current.totalPoints > 0 || !userRef.current.isGuest;
+      const merged = shouldInclude
+        ? [...list.filter((e) => e.id !== safeId), buildUserEntry()]
+        : list;
+      setLeaderboard(dedupeLeaderboard(merged));
+      setIsConnected(true);
+    } catch (err) {
+      console.warn('fetchLeaderboard Firestore failed:', err);
     }
-  }, [user.id, user.totalPoints, user.isGuest, buildUserEntry]);
+  }, [buildUserEntry]);
 
-  const fetchOnlineUsers = useCallback(async () => {
-    try {
-      const res = await fetch('/api/online-users');
-      if (!res.ok) throw new Error('Network response was not ok');
-      const data = await res.json();
-      if (Array.isArray(data.onlineUsers)) {
-        setOnlineUsers(dedupeOnlineUsers(data.onlineUsers));
+  // 1. Real-Time Leaderboard Listener (Firestore onSnapshot, bounded limit 50)
+  useEffect(() => {
+    const q = query(
+      collection(db, PLAYERS_COLLECTION),
+      orderBy('totalPoints', 'desc'),
+      limit(50)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        setIsConnected(true);
+        const remoteList: LeaderboardEntry[] = [];
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          if (isRemovedBotEntry(docSnap.id, String(d.name || ''))) return;
+          remoteList.push({
+            id: docSnap.id,
+            name: String(d.name || 'ผู้เล่น'),
+            avatar: String(d.avatar || 'flask'),
+            totalPoints: Number(d.totalPoints || 0),
+            level: Math.max(1, Number(d.level || 1)),
+            wins: Number(d.wins || 0),
+            accuracy: Number(d.accuracy || 0),
+            totalAnswered: Number(d.totalAnswered || 0),
+            unlockedAchievements: Array.isArray(d.unlockedAchievements) ? d.unlockedAchievements : []
+          });
+        });
+        const cur = userRef.current;
+        const safeId = sanitizeDocId(cur.id);
+        const exists = remoteList.some((e) => e.id === safeId);
+        const shouldInclude = exists || cur.totalPoints > 0 || !cur.isGuest;
+        const merged = shouldInclude
+          ? [
+              ...remoteList.filter((e) => e.id !== safeId),
+              {
+                id: safeId,
+                name: cur.name,
+                avatar: cur.avatar,
+                totalPoints: Math.max(cur.totalPoints, remoteList.find((e) => e.id === safeId)?.totalPoints || 0),
+                level: Math.max(1, cur.level),
+                wins: cur.wins,
+                accuracy: cur.accuracy ?? 0,
+                totalAnswered: cur.totalAnswered ?? 0
+              }
+            ]
+          : remoteList;
+        setLeaderboard(dedupeLeaderboard(merged));
+      },
+      (err) => {
+        setIsConnected(false);
+        try {
+          handleFirestoreError(err, OperationType.LIST, PLAYERS_COLLECTION);
+        } catch {
+          // keep graceful UI
+        }
       }
-    } catch {
-      // Keep current real online users
+    );
+    return unsub;
+  }, []);
+
+  // 2. Real-Time Live Score Events Ticker (bounded limit 1 -> ultra-low read cost)
+  useEffect(() => {
+    const q = query(
+      collection(db, SCORE_EVENTS_COLLECTION),
+      orderBy('timestamp', 'desc'),
+      limit(1)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        if (snapshot.empty) return;
+        const d = snapshot.docs[0].data();
+        const ts = Number(d.timestamp || 0);
+        // Show ticker only for recent events (within last 5 minutes)
+        if (Date.now() - ts <= 300_000) {
+          setLatestEvent({
+            id: String(d.id || snapshot.docs[0].id),
+            userId: String(d.userId || ''),
+            userName: String(d.userName || 'ผู้เล่น'),
+            avatar: String(d.avatar || 'flask'),
+            pointsAdded: Number(d.pointsAdded || 0),
+            gameMode: String(d.gameMode || 'เกมตารางธาตุ'),
+            totalPoints: Number(d.totalPoints || 0),
+            timestamp: ts
+          });
+        }
+      },
+      (err) => {
+        console.warn('score_events listener warning:', err);
+      }
+    );
+    return unsub;
+  }, []);
+
+  // 3. Real-Time Online Presence Listener + Own Presence Heartbeat
+  const writeOwnPresence = useCallback(async (overrideStatus?: string) => {
+    const cur = userRef.current;
+    const safeId = sanitizeDocId(cur.id);
+    const nextStatus = (overrideStatus ?? statusRef.current).slice(0, 80) || 'พร้อมลุยเกมเคมี';
+    statusRef.current = nextStatus;
+
+    try {
+      await setDoc(doc(db, PRESENCE_COLLECTION, safeId), {
+        id: safeId,
+        name: (cur.name || 'นักทดลองเคมี').trim().slice(0, 40) || 'นักทดลองเคมี',
+        avatar: (cur.avatar || 'flask').trim().slice(0, 64) || 'flask',
+        totalPoints: Math.max(0, Math.min(10000000, Math.round(cur.totalPoints || 0))),
+        level: Math.max(1, Math.min(9999, Math.round(cur.level || 1))),
+        status: nextStatus,
+        isGuest: Boolean(cur.isGuest),
+        lastActive: Date.now()
+      });
+    } catch (err) {
+      console.warn('writeOwnPresence warning:', err);
     }
   }, []);
 
   useEffect(() => {
-    fetchLeaderboard();
-    fetchOnlineUsers();
+    const safeId = sanitizeDocId(user.id);
+    writeOwnPresence();
 
-    // Continuous polling fallback every 3.5 seconds to guarantee live real-time score sync
-    const livePoll = setInterval(() => {
-      fetchLeaderboard();
-    }, 3500);
-
-    return () => clearInterval(livePoll);
-  }, [fetchLeaderboard, fetchOnlineUsers]);
-
-  // Connect WebSocket for real-time live sync
-  useEffect(() => {
-    let isMounted = true;
-
-    function connectWs() {
-      if (typeof window === 'undefined') return;
-
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws`;
-
-      try {
-        const socket = new WebSocket(wsUrl);
-        wsRef.current = socket;
-
-        socket.onopen = () => {
-          if (!isMounted) return;
-          setIsConnected(true);
-          // Register presence
-          socket.send(JSON.stringify({
-            type: 'presence:join',
-            user: {
-              id: user.id,
-              name: user.name,
-              avatar: user.avatar,
-              email: user.email,
-              totalPoints: user.totalPoints,
-              level: user.level,
-              isGuest: user.isGuest
-            },
-            status: 'พร้อมลุยเกมเคมี'
-          }));
-        };
-
-        socket.onmessage = (event) => {
-          if (!isMounted) return;
-          try {
-            const data = JSON.parse(event.data);
-
-            if (data.type === 'init:data') {
-              if (data.leaderboard) setLeaderboard(dedupeLeaderboard(data.leaderboard));
-              if (data.onlineUsers) setOnlineUsers(dedupeOnlineUsers(data.onlineUsers));
-              if (data.battleLobby && Array.isArray(data.battleLobby.waitingPlayers)) {
-                setBattleWaitingCount(data.battleLobby.waitingPlayers.length);
-              }
-            } else if (data.type === 'leaderboard:update') {
-              if (data.leaderboard) setLeaderboard(dedupeLeaderboard(data.leaderboard));
-              if (data.recentEvent) {
-                setLatestEvent(data.recentEvent);
-              }
-            } else if (data.type === 'presence:update') {
-              if (data.onlineUsers) setOnlineUsers(dedupeOnlineUsers(data.onlineUsers));
-            } else if (data.type === 'battle:lobby') {
-              if (data.lobby && Array.isArray(data.lobby.waitingPlayers)) {
-                setBattleWaitingCount(data.lobby.waitingPlayers.length);
-              }
-            }
-          } catch (e) {
-            console.error('Error parsing live WS message', e);
-          }
-        };
-
-        socket.onclose = () => {
-          if (!isMounted) return;
-          setIsConnected(false);
-          // Auto-reconnect after 3 seconds
-          reconnectTimeoutRef.current = setTimeout(() => {
-            if (isMounted) connectWs();
-          }, 3000);
-        };
-
-        socket.onerror = () => {
-          socket.close();
-        };
-      } catch (err) {
-        console.warn('Live WebSocket connection failed, retrying in 3s', err);
-        reconnectTimeoutRef.current = setTimeout(() => {
-          if (isMounted) connectWs();
-        }, 3000);
+    const heartbeat = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        writeOwnPresence();
       }
-    }
+    }, PRESENCE_HEARTBEAT_MS);
 
-    connectWs();
-
-    // Heartbeat ping interval
-    const pingInterval = setInterval(() => {
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ type: 'presence:ping' }));
-      }
-    }, 20000);
-
-    return () => {
-      isMounted = false;
-      clearInterval(pingInterval);
-      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
-      if (wsRef.current) {
-        wsRef.current.close();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        writeOwnPresence();
       }
     };
-  }, [user.id]);
 
-  // Keep server updated if user's name or avatar changes
+    const handleUnload = () => {
+      deleteDoc(doc(db, PRESENCE_COLLECTION, safeId)).catch(() => {});
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('beforeunload', handleUnload);
+
+    return () => {
+      clearInterval(heartbeat);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('beforeunload', handleUnload);
+      deleteDoc(doc(db, PRESENCE_COLLECTION, safeId)).catch(() => {});
+    };
+  }, [user.id, writeOwnPresence]);
+
+  // Refresh presence document when player profile fields change
   useEffect(() => {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({
-        type: 'presence:join',
-        user: {
-          id: user.id,
-          name: user.name,
-          avatar: user.avatar,
-          email: user.email,
-          totalPoints: user.totalPoints,
-          level: user.level,
-          isGuest: user.isGuest
-        }
-      }));
-    }
-  }, [user.name, user.avatar, user.totalPoints, user.level, user.isGuest, user.id, user.email]);
+    writeOwnPresence();
+  }, [user.name, user.avatar, user.totalPoints, user.level, user.isGuest, writeOwnPresence]);
+
+  // Subscribe to online_presence (bounded limit 40)
+  useEffect(() => {
+    const q = query(
+      collection(db, PRESENCE_COLLECTION),
+      orderBy('lastActive', 'desc'),
+      limit(40)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        setIsConnected(true);
+        const list: OnlineUser[] = [];
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          list.push({
+            id: docSnap.id,
+            name: String(d.name || 'ผู้เล่น'),
+            avatar: String(d.avatar || 'flask'),
+            totalPoints: Number(d.totalPoints || 0),
+            level: Math.max(1, Number(d.level || 1)),
+            status: String(d.status || 'พร้อมลุยเกมเคมี'),
+            lastActive: Number(d.lastActive || 0),
+            isGuest: Boolean(d.isGuest)
+          });
+        });
+        setOnlineUsers(dedupeOnlineUsers(list));
+      },
+      (err) => {
+        console.warn('online_presence listener warning:', err);
+      }
+    );
+
+    // Prune stale presence entries locally every 20s even if no Firestore write happened
+    const pruneInterval = setInterval(() => {
+      setOnlineUsers((prev) => dedupeOnlineUsers(prev));
+    }, 20_000);
+
+    return () => {
+      unsub();
+      clearInterval(pruneInterval);
+    };
+  }, []);
+
+  // 4. Real-Time 1v1 Battle Queue Waiting Count (for Home Mode Badge)
+  useEffect(() => {
+    const q = query(
+      collection(db, BATTLE_QUEUE_COLLECTION),
+      orderBy('lastActive', 'desc'),
+      limit(20)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        const now = Date.now();
+        let count = 0;
+        snapshot.forEach((docSnap) => {
+          const d = docSnap.data();
+          if (d.status === 'waiting' && now - Number(d.lastActive || 0) <= QUEUE_TTL_MS) {
+            count++;
+          }
+        });
+        setBattleWaitingCount(count);
+      },
+      () => {
+        // ignore
+      }
+    );
+    return unsub;
+  }, []);
 
   const updatePresenceStatus = useCallback((status: string) => {
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({
-        type: 'presence:status',
-        status
-      }));
-    }
-  }, []);
+    writeOwnPresence(status);
+  }, [writeOwnPresence]);
 
   return {
     leaderboard,
     onlineUsers,
-    onlineCount: onlineUsers.length,
+    onlineCount: Math.max(onlineUsers.length, 1),
     battleWaitingCount,
     latestEvent,
     isConnected,

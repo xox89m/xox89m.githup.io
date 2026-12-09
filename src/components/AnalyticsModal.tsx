@@ -18,7 +18,8 @@ import {
   fetchAllAssessmentResults,
   subscribeAssessmentResults,
   buildAssessmentComparisons,
-  downloadAssessmentsCSV
+  downloadAssessmentsCSV,
+  loadAssessmentProgress
 } from '../services/assessmentService';
 import { ASSESSMENT_QUESTIONS } from '../data/assessmentQuestions';
 import { LeaderboardEntry, UserProfile } from '../types';
@@ -56,7 +57,9 @@ import {
   PartyPopper,
   Medal,
   Eye,
-  Lightbulb
+  Lightbulb,
+  Shield,
+  Lock
 } from 'lucide-react';
 import { PlayerAvatar } from './AppIcons';
 
@@ -67,6 +70,8 @@ interface AnalyticsModalProps {
   currentUser?: UserProfile;
   leaderboard?: LeaderboardEntry[];
   initialSelectedUserId?: string;
+  isAdmin?: boolean;
+  onOpenAdminLogin?: () => void;
 }
 
 // Quick map for element info lookup
@@ -78,24 +83,36 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
   currentUserId,
   currentUser,
   leaderboard,
-  initialSelectedUserId
+  initialSelectedUserId,
+  isAdmin = false,
+  onOpenAdminLogin
 }) => {
+  const selfUserId = currentUserId || currentUser?.id || 'guest';
   const [logs, setLogs] = useState<PlayLogEvent[]>([]);
   const [assessmentResults, setAssessmentResults] = useState<AssessmentResultRecord[]>([]);
   const [loading, setLoading] = useState(false);
-  const [selectedUserId, setSelectedUserId] = useState<string>(initialSelectedUserId || 'all');
+  const [selectedUserId, setSelectedUserId] = useState<string>(
+    isAdmin ? (initialSelectedUserId || 'all') : selfUserId
+  );
   const [playerSearch, setPlayerSearch] = useState<string>('');
   const [selectedMode, setSelectedMode] = useState<string>('all');
   const [sessionSeconds, setSessionSeconds] = useState(getElapsedSessionSeconds());
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [liveSyncActive, setLiveSyncActive] = useState(true);
 
-  // Sync initialSelectedUserId when opened
+  const effectiveSelectedUserId = isAdmin ? selectedUserId : selfUserId;
+
+  // Sync initialSelectedUserId when opened or when admin status changes
   useEffect(() => {
-    if (isOpen && initialSelectedUserId) {
+    if (!isOpen) return;
+    if (!isAdmin) {
+      setSelectedUserId(selfUserId);
+    } else if (initialSelectedUserId) {
       setSelectedUserId(initialSelectedUserId);
+    } else {
+      setSelectedUserId('all');
     }
-  }, [isOpen, initialSelectedUserId]);
+  }, [isOpen, initialSelectedUserId, isAdmin, selfUserId]);
 
   // Load initial logs and subscribe to real-time updates
   useEffect(() => {
@@ -169,30 +186,34 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
 
   // Currently selected player details
   const selectedPlayer = useMemo(() => {
-    if (selectedUserId === 'all') return null;
-    return allPlayers.find(p => p.userId === selectedUserId) || null;
-  }, [allPlayers, selectedUserId]);
+    if (effectiveSelectedUserId === 'all') return null;
+    return allPlayers.find(p => p.userId === effectiveSelectedUserId) || null;
+  }, [allPlayers, effectiveSelectedUserId]);
 
-  // Filter logs by selected user and game mode
+  // Filter logs strictly by selfUserId for normal players, or selectedUserId for admins
   const filteredLogs = useMemo(() => {
     return logs.filter(log => {
-      const matchesUser = selectedUserId === 'all' || (log.userId || 'anonymous') === selectedUserId;
+      const matchesUser = effectiveSelectedUserId === 'all' || (log.userId || 'anonymous') === effectiveSelectedUserId;
       const matchesMode = selectedMode === 'all' || (log.gameMode || 'quiz') === selectedMode;
       return matchesUser && matchesMode;
     });
-  }, [logs, selectedUserId, selectedMode]);
+  }, [logs, effectiveSelectedUserId, selectedMode]);
 
   // Compute summary for current selection
   const summary: AnalyticsSummary = useMemo(() => {
     return computeAnalyticsSummary(filteredLogs);
   }, [filteredLogs]);
 
-  // Build Pre-Test vs 10-min Post-Test comparison rows
+  // Build Pre-Test vs 10-min Post-Test comparison rows (strictly self-only unless isAdmin)
   const assessmentComparisons: AssessmentComparisonRow[] = useMemo(() => {
     const allRows = buildAssessmentComparisons(assessmentResults);
-    if (selectedUserId === 'all') return allRows;
-    return allRows.filter((row) => row.userId === selectedUserId);
-  }, [assessmentResults, selectedUserId]);
+    if (isAdmin && effectiveSelectedUserId === 'all') return allRows;
+    const localSessionId = loadAssessmentProgress().sessionId;
+    return allRows.filter((row) =>
+      row.userId === effectiveSelectedUserId ||
+      (!isAdmin && row.sessionId === localSessionId)
+    );
+  }, [assessmentResults, effectiveSelectedUserId, isAdmin]);
 
   const assessmentOverview = useMemo(() => {
     const preItems = assessmentComparisons.filter((r) => r.preScore !== null);
@@ -262,19 +283,42 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base sm:text-lg font-black tracking-wide text-white">
-                  แดชบอร์ดวิเคราะห์ผู้เรียน (Admin Analytics Dashboard)
+                  {isAdmin ? 'แดชบอร์ดวิเคราะห์ผู้เรียนทั้งหมด (โหมดแอดมิน)' : 'วิเคราะห์ผลการเรียนของคุณ'}
                 </h2>
-                <span className="inline-flex items-center gap-1 text-[11px] bg-emerald-500/30 border border-emerald-400/40 text-emerald-100 px-2 py-0.5 rounded-full font-bold">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  Live Firestore Sync
-                </span>
+                {isAdmin ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] bg-amber-400 text-slate-950 px-2 py-0.5 rounded-full font-black">
+                    <Shield className="w-3 h-3" />
+                    สิทธิ์แอดมิน
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[11px] bg-white/15 border border-white/25 text-blue-100 px-2 py-0.5 rounded-full font-bold">
+                    <Lock className="w-3 h-3" />
+                    เฉพาะข้อมูลของคุณ
+                  </span>
+                )}
               </div>
               <p className="text-xs text-blue-100 mt-0.5">
-                ดึงข้อมูลสดจาก collection <code className="bg-black/20 px-1 py-0.5 rounded font-mono">play_logs</code> วิเคราะห์รายบุคคลและเปรียบเทียบพัฒนาการ
+                {isAdmin
+                  ? 'แอดมินสามารถดูสถิติรายบุคคล เปรียบเทียบก่อน-หลัง และส่งออกข้อมูลผู้เรียนได้ทุกคน'
+                  : 'แสดงสถิติการตอบคำถาม ความแม่นยำ และผลแบบทดสอบก่อน-หลังเล่นของคุณเอง'}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-1.5">
+            {!isAdmin && onOpenAdminLogin && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenAdminLogin();
+                }}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold transition cursor-pointer"
+                title="เข้าสู่ระบบแอดมินเพื่อดูข้อมูลผู้เรียนทุกคน"
+              >
+                <Shield className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">แอดมิน</span>
+              </button>
+            )}
             <button
               onClick={() => setIsFullscreen(!isFullscreen)}
               className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white transition cursor-pointer"
@@ -292,26 +336,33 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
           </div>
         </div>
 
-        {/* Dashboard Control Bar: User Selector & Game Mode Filter */}
+        {/* Dashboard Control Bar: Admin User Selector vs Learner Personal Scope */}
         <div className="px-5 py-3 bg-slate-50 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-          
-          {/* User Selector Dropdown */}
-          <div className="flex items-center gap-2 flex-1 min-w-[280px]">
-            <Users className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-            <span className="font-bold text-slate-700 dark:text-slate-300 shrink-0">เลือกผู้เรียน:</span>
-            <select
-              value={selectedUserId}
-              onChange={(e) => setSelectedUserId(e.target.value)}
-              className="flex-1 max-w-sm px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold focus:outline-none focus:border-blue-500 shadow-sm cursor-pointer"
-            >
-              <option value="all">ผู้เล่นทุกคน (ภาพรวมทั้งหมด - All Players) [{allPlayers.length} คน | {logs.length} logs]</option>
-              {allPlayers.map(p => (
-                <option key={p.userId} value={p.userId}>
-                  {p.name} {p.isCurrentUser ? '(คุณ) ' : ''}— #{p.rank} | {p.totalPoints.toLocaleString()} แต้ม | แม่น {p.accuracy}% ({p.totalAnswered} ข้อ)
-                </option>
-              ))}
-            </select>
-          </div>
+          {isAdmin ? (
+            <div className="flex items-center gap-2 flex-1 min-w-[280px]">
+              <Users className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="font-bold text-slate-700 dark:text-slate-300 shrink-0">เลือกผู้เรียน:</span>
+              <select
+                value={effectiveSelectedUserId}
+                onChange={(e) => setSelectedUserId(e.target.value)}
+                className="flex-1 max-w-sm px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold focus:outline-none focus:border-blue-500 shadow-sm cursor-pointer"
+              >
+                <option value="all">ผู้เล่นทุกคน (ภาพรวมทั้งหมด) [{allPlayers.length} คน | {logs.length} ข้อ]</option>
+                {allPlayers.map(p => (
+                  <option key={p.userId} value={p.userId}>
+                    {p.name} {p.isCurrentUser ? '(คุณ) ' : ''}— #{p.rank} | {p.totalPoints.toLocaleString()} แต้ม | แม่น {p.accuracy}% ({p.totalAnswered} ข้อ)
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 flex-1 min-w-[220px]">
+              <Lock className="w-4 h-4 text-blue-600 dark:text-cyan-400 shrink-0" />
+              <span className="font-bold text-slate-700 dark:text-slate-200">
+                ข้อมูลการเรียนรู้ส่วนตัวของ: <strong className="text-blue-700 dark:text-cyan-400">{currentUser?.name || 'คุณ'}</strong>
+              </span>
+            </div>
+          )}
 
           {/* Action Tools: Refresh & CSV */}
           <div className="flex items-center gap-2">
@@ -325,7 +376,7 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
             </button>
 
             <button
-              onClick={() => downloadPlayLogsCSV(filteredLogs, `chem_analytics_${selectedUserId}`)}
+              onClick={() => downloadPlayLogsCSV(filteredLogs, `chem_analytics_${effectiveSelectedUserId}`)}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm cursor-pointer transition active:scale-98"
               title="ส่งออกข้อมูลเป็น CSV สำหรับ Excel และ Looker Studio"
             >
@@ -339,26 +390,26 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
         <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1 text-slate-800 dark:text-slate-100">
 
           {/* User Context Banner if specific user selected */}
-          {selectedUserId !== 'all' && (
+          {effectiveSelectedUserId !== 'all' && (
             <div className="bg-gradient-to-r from-blue-50 via-indigo-50/70 to-blue-100/50 dark:from-blue-950/40 dark:via-indigo-950/30 dark:to-blue-900/30 border-2 border-blue-300 dark:border-blue-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-sm">
               <div className="flex items-center gap-3">
                 <PlayerAvatar
-                  avatar={selectedPlayer?.avatar || 'flask'}
-                  name={selectedPlayer?.name}
+                  avatar={selectedPlayer?.avatar || currentUser?.avatar || 'flask'}
+                  name={selectedPlayer?.name || currentUser?.name}
                   size="lg"
                   className="border-2 border-blue-200 dark:border-blue-800 shadow-xs"
                 />
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-base font-black text-slate-900 dark:text-white">
-                      {selectedPlayer?.name || selectedUserId}
+                      {selectedPlayer?.name || currentUser?.name || effectiveSelectedUserId}
                     </span>
                     {selectedPlayer?.rank && (
                       <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-amber-950 font-black text-xs shadow-xs border border-amber-500">
                         อันดับ #{selectedPlayer.rank}
                       </span>
                     )}
-                    {selectedPlayer?.isCurrentUser && (
+                    {(selectedPlayer?.isCurrentUser || !isAdmin) && (
                       <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white font-bold text-xs">
                         คุณเอง
                       </span>
@@ -367,10 +418,10 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
                   <div className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 font-semibold">
                     <span className="inline-flex items-center gap-1 text-blue-700 dark:text-blue-300 font-black">
                       <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
-                      <span>{selectedPlayer?.totalPoints.toLocaleString() || 0} แต้มสะสม</span>
+                      <span>{(selectedPlayer?.totalPoints ?? currentUser?.totalPoints ?? 0).toLocaleString()} แต้มสะสม</span>
                     </span>
                     <span>•</span>
-                    <span>เลเวล {selectedPlayer?.level || 1}</span>
+                    <span>เลเวล {selectedPlayer?.level || currentUser?.level || 1}</span>
                     <span>•</span>
                     <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold">
                       <Target className="w-3.5 h-3.5" />
@@ -385,12 +436,14 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
                 </div>
               </div>
 
-              <button
-                onClick={() => setSelectedUserId('all')}
-                className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border-2 border-slate-300 dark:border-slate-700 text-xs text-blue-700 dark:text-blue-300 font-bold transition cursor-pointer shadow-xs active:scale-98"
-              >
-                ← ดูภาพรวมทุกคนทั้งหมด (All Players)
-              </button>
+              {isAdmin && (
+                <button
+                  onClick={() => setSelectedUserId('all')}
+                  className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border-2 border-slate-300 dark:border-slate-700 text-xs text-blue-700 dark:text-blue-300 font-bold transition cursor-pointer shadow-xs active:scale-98"
+                >
+                  ← ดูภาพรวมทุกคนทั้งหมด
+                </button>
+              )}
             </div>
           )}
 
@@ -695,7 +748,8 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
             </div>
           </div>
 
-          {/* Section: ตารางจัดอันดับและคะแนนสะสมของผู้เล่นทุกคน (All Players Leaderboard & Analytics Table) */}
+          {/* Section: ตารางจัดอันดับและคะแนนสะสมของผู้เล่นทุกคน (Admin Only) */}
+          {isAdmin && (
           <div className="rounded-3xl border-2 border-slate-900 dark:border-zinc-800 bg-white dark:bg-slate-900 shadow-md overflow-hidden">
             {/* Table Header / Toolbar */}
             <div className="p-4 sm:p-5 bg-gradient-to-r from-amber-50 via-yellow-50/50 to-amber-100/40 dark:from-zinc-900 dark:via-zinc-900 dark:to-zinc-850 border-b border-slate-200 dark:border-zinc-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -919,6 +973,7 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
               </div>
             </div>
           </div>
+          )}
 
           {/* 2. Charts Section: Pie Chart & Comparison Bar Chart */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

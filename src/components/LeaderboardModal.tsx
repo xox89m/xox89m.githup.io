@@ -26,6 +26,7 @@ interface Props {
   onRefresh: () => void;
   isConnected: boolean;
   onViewAnalytics?: (userId: string) => void;
+  isAdmin?: boolean;
 }
 
 export const LeaderboardModal: React.FC<Props> = ({ 
@@ -37,7 +38,8 @@ export const LeaderboardModal: React.FC<Props> = ({
   latestEvent,
   onRefresh,
   isConnected,
-  onViewAnalytics
+  onViewAnalytics,
+  isAdmin = false
 }) => {
   const [activeTab, setActiveTab] = useState<'leaderboard' | 'online'>('leaderboard');
   const [refreshing, setRefreshing] = useState(false);
@@ -293,7 +295,7 @@ export const LeaderboardModal: React.FC<Props> = ({
                         {entry.totalPoints.toLocaleString()}
                       </div>
                       <div className="text-[9px] text-slate-400 font-bold uppercase">คะแนน</div>
-                      {onViewAnalytics && (
+                      {onViewAnalytics && (isAdmin || isMe) && (
                         <button
                           onClick={() => onViewAnalytics(entry.id)}
                           title={`ดูกราฟวิเคราะห์ของผู้เล่น ${entry.name}`}
@@ -372,7 +374,7 @@ export const LeaderboardModal: React.FC<Props> = ({
                       <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">
                         เลเวล {onlineUser.level}
                       </div>
-                      {onViewAnalytics && (
+                      {onViewAnalytics && (isAdmin || isMe) && (
                         <button
                           onClick={() => onViewAnalytics(onlineUser.id)}
                           className="mt-1 flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg bg-blue-100 hover:bg-blue-200 text-blue-800 dark:bg-blue-900/60 dark:hover:bg-blue-800 dark:text-blue-200 transition cursor-pointer"

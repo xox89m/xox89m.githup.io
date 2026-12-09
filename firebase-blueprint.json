@@ -71,7 +71,7 @@
         },
         "userAvatar": {
           "type": "string",
-          "description": "Player avatar emoji or icon"
+          "description": "Player avatar icon key"
         },
         "rating": {
           "type": "number",
@@ -159,6 +159,393 @@
         "answers",
         "timestamp"
       ]
+    },
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Public real-time player leaderboard profile and progression stats (no credentials or PII)",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique player identifier"
+        },
+        "name": {
+          "type": "string",
+          "description": "Unique player display name"
+        },
+        "nameKey": {
+          "type": "string",
+          "description": "SHA-256 normalized lowercase username key"
+        },
+        "avatar": {
+          "type": "string",
+          "description": "Player avatar icon key"
+        },
+        "totalPoints": {
+          "type": "number",
+          "description": "Total accumulated score"
+        },
+        "level": {
+          "type": "number",
+          "description": "Current player level"
+        },
+        "gamesPlayed": {
+          "type": "number",
+          "description": "Total games completed"
+        },
+        "wins": {
+          "type": "number",
+          "description": "Total 1v1 battle wins"
+        },
+        "highestCombo": {
+          "type": "number",
+          "description": "Highest answer streak achieved"
+        },
+        "accuracy": {
+          "type": "number",
+          "description": "Overall accuracy percentage (0 to 100)"
+        },
+        "totalAnswered": {
+          "type": "number",
+          "description": "Total questions answered"
+        },
+        "isGuest": {
+          "type": "boolean",
+          "description": "Whether the player is a guest account"
+        },
+        "hasPassword": {
+          "type": "boolean",
+          "description": "Whether the account is protected by a password"
+        },
+        "unlockedAchievements": {
+          "type": "array",
+          "description": "List of unlocked achievement IDs"
+        },
+        "modesPlayed": {
+          "type": "array",
+          "description": "List of played game mode identifiers"
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch millisecond timestamp of last update"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "nameKey",
+        "avatar",
+        "totalPoints",
+        "level",
+        "gamesPlayed",
+        "wins",
+        "highestCombo",
+        "accuracy",
+        "totalAnswered",
+        "isGuest",
+        "hasPassword",
+        "unlockedAchievements",
+        "modesPlayed",
+        "updatedAt"
+      ]
+    },
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Atomic unique username reservation index keyed by normalized SHA-256 hex digest",
+      "type": "object",
+      "properties": {
+        "playerId": {
+          "type": "string",
+          "description": "Owning player ID"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Original display name"
+        },
+        "hasPassword": {
+          "type": "boolean",
+          "description": "Whether this reserved username has a password"
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch millisecond timestamp"
+        }
+      },
+      "required": [
+        "playerId",
+        "displayName",
+        "hasPassword",
+        "updatedAt"
+      ]
+    },
+    "AccountCredential": {
+      "title": "AccountCredential",
+      "description": "Salted PBKDF2-SHA256 password verifier isolated from public leaderboard documents",
+      "type": "object",
+      "properties": {
+        "playerId": {
+          "type": "string",
+          "description": "Owning player ID"
+        },
+        "salt": {
+          "type": "string",
+          "description": "Per-account random hex salt"
+        },
+        "passwordHash": {
+          "type": "string",
+          "description": "PBKDF2-SHA256 derived hex hash"
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch millisecond timestamp"
+        }
+      },
+      "required": [
+        "playerId",
+        "salt",
+        "passwordHash",
+        "updatedAt"
+      ]
+    },
+    "OnlinePresence": {
+      "title": "OnlinePresence",
+      "description": "Live online player presence heartbeat document",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Player ID"
+        },
+        "name": {
+          "type": "string",
+          "description": "Player display name"
+        },
+        "avatar": {
+          "type": "string",
+          "description": "Player avatar key"
+        },
+        "totalPoints": {
+          "type": "number",
+          "description": "Player total points"
+        },
+        "level": {
+          "type": "number",
+          "description": "Player level"
+        },
+        "status": {
+          "type": "string",
+          "description": "Current activity label in Thai"
+        },
+        "isGuest": {
+          "type": "boolean",
+          "description": "Whether player is a guest"
+        },
+        "lastActive": {
+          "type": "number",
+          "description": "Epoch millisecond timestamp of last heartbeat"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "avatar",
+        "totalPoints",
+        "level",
+        "status",
+        "isGuest",
+        "lastActive"
+      ]
+    },
+    "LiveScoreEvent": {
+      "title": "LiveScoreEvent",
+      "description": "Recent real-time score gain ticker event",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique score event ID"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Player ID"
+        },
+        "userName": {
+          "type": "string",
+          "description": "Player display name"
+        },
+        "avatar": {
+          "type": "string",
+          "description": "Player avatar key"
+        },
+        "pointsAdded": {
+          "type": "number",
+          "description": "Points earned in this event"
+        },
+        "gameMode": {
+          "type": "string",
+          "description": "Mode name where points were earned"
+        },
+        "totalPoints": {
+          "type": "number",
+          "description": "Player new total points"
+        },
+        "timestamp": {
+          "type": "number",
+          "description": "Epoch millisecond timestamp"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "userName",
+        "avatar",
+        "pointsAdded",
+        "gameMode",
+        "totalPoints",
+        "timestamp"
+      ]
+    },
+    "BattleQueueEntry": {
+      "title": "BattleQueueEntry",
+      "description": "Real-time 1v1 matchmaking queue entry for real online players",
+      "type": "object",
+      "properties": {
+        "queueId": {
+          "type": "string",
+          "description": "Unique queue entry ID"
+        },
+        "userId": {
+          "type": "string",
+          "description": "Waiting player ID"
+        },
+        "name": {
+          "type": "string",
+          "description": "Waiting player display name"
+        },
+        "avatar": {
+          "type": "string",
+          "description": "Waiting player avatar key"
+        },
+        "level": {
+          "type": "number",
+          "description": "Waiting player level"
+        },
+        "status": {
+          "type": "string",
+          "description": "Queue status: waiting or matched"
+        },
+        "matchedRoomId": {
+          "type": "string",
+          "description": "Assigned battle room ID once matched"
+        },
+        "waitingSince": {
+          "type": "number",
+          "description": "Epoch millisecond timestamp when player joined queue"
+        },
+        "lastActive": {
+          "type": "number",
+          "description": "Epoch millisecond heartbeat timestamp"
+        }
+      },
+      "required": [
+        "queueId",
+        "userId",
+        "name",
+        "avatar",
+        "level",
+        "status",
+        "matchedRoomId",
+        "waitingSince",
+        "lastActive"
+      ]
+    },
+    "BattleRoom": {
+      "title": "BattleRoom",
+      "description": "Real-time 1v1 multiplayer battle room for random matchmaking and private 4-char code duels",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "description": "Unique room ID"
+        },
+        "status": {
+          "type": "string",
+          "description": "Room status: waiting, playing, or ended"
+        },
+        "isPvP": {
+          "type": "boolean",
+          "description": "Always true for real player battles"
+        },
+        "roomCode": {
+          "type": "string",
+          "description": "4-character private room code or empty string for public matches"
+        },
+        "hostId": {
+          "type": "string",
+          "description": "Player ID of the room creator"
+        },
+        "players": {
+          "type": "object",
+          "description": "Map of up to 2 BattlePlayer states keyed by player ID"
+        },
+        "questions": {
+          "type": "array",
+          "description": "Shared list of 5 periodic table battle questions"
+        },
+        "startTime": {
+          "type": "number",
+          "description": "Epoch millisecond timestamp when battle started"
+        },
+        "winnerId": {
+          "type": "string",
+          "description": "Winning player ID, draw, or empty string while active"
+        },
+        "opponentLeft": {
+          "type": "boolean",
+          "description": "Whether a player exited the room before finishing"
+        },
+        "updatedAt": {
+          "type": "number",
+          "description": "Epoch millisecond timestamp of last update"
+        }
+      },
+      "required": [
+        "roomId",
+        "status",
+        "isPvP",
+        "roomCode",
+        "hostId",
+        "players",
+        "questions",
+        "startTime",
+        "winnerId",
+        "opponentLeft",
+        "updatedAt"
+      ]
+    },
+    "AdminVerification": {
+      "title": "AdminVerification",
+      "description": "Write-only cryptographic admin action authorization proof for deleting reviews",
+      "type": "object",
+      "properties": {
+        "proof": {
+          "type": "string",
+          "description": "64-char hex admin action proof verified via SHA-256 in Firestore rules"
+        },
+        "targetId": {
+          "type": "string",
+          "description": "Document ID of the target review being removed"
+        },
+        "timestamp": {
+          "type": "number",
+          "description": "Epoch millisecond timestamp of admin action"
+        }
+      },
+      "required": [
+        "proof",
+        "targetId",
+        "timestamp"
+      ]
     }
   },
   "firestore": {
@@ -173,6 +560,38 @@
     "/assessment_results/{resultId}": {
       "schema": "AssessmentResult",
       "description": "Collection of mandatory 5-question Pre-Test and 10-minute Post-Test results for easy comparison"
+    },
+    "/players/{playerId}": {
+      "schema": "PlayerProfile",
+      "description": "Public real-time leaderboard and player progression profiles"
+    },
+    "/usernames/{usernameKey}": {
+      "schema": "UsernameReservation",
+      "description": "Atomic unique username and email reservation map keyed by normalized SHA-256 hex digest"
+    },
+    "/account_credentials/{usernameKey}": {
+      "schema": "AccountCredential",
+      "description": "Salted PBKDF2-SHA256 credential verifiers separated from public player documents"
+    },
+    "/online_presence/{userId}": {
+      "schema": "OnlinePresence",
+      "description": "Live online player heartbeat documents"
+    },
+    "/score_events/{eventId}": {
+      "schema": "LiveScoreEvent",
+      "description": "Append-only live score ticker events"
+    },
+    "/battle_queue/{queueId}": {
+      "schema": "BattleQueueEntry",
+      "description": "Real-time 1v1 matchmaking queue for real online players"
+    },
+    "/battle_rooms/{roomId}": {
+      "schema": "BattleRoom",
+      "description": "Real-time 1v1 battle rooms for random matchmaking and private room codes"
+    },
+    "/admin_verifications/{actionId}": {
+      "schema": "AdminVerification",
+      "description": "Write-only admin authorization log gating review deletion via atomic batch"
     }
   }
 }

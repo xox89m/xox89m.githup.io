@@ -11,7 +11,9 @@ import {
   Award,
   TrendingUp,
   Flame,
-  Zap
+  Zap,
+  Trash2,
+  Shield
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { soundManager } from '../utils/audio';
@@ -27,6 +29,8 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   user: UserProfile;
+  isAdmin?: boolean;
+  onDeleteReview?: (reviewId: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const RATING_LABELS: Record<number, { text: string; color: string }> = {
@@ -37,7 +41,13 @@ const RATING_LABELS: Record<number, { text: string; color: string }> = {
   1: { text: 'ควรปรับปรุงเพิ่มเติม', color: 'text-rose-400' }
 };
 
-export const RatingReviewModal: React.FC<Props> = ({ isOpen, onClose, user }) => {
+export const RatingReviewModal: React.FC<Props> = ({
+  isOpen,
+  onClose,
+  user,
+  isAdmin = false,
+  onDeleteReview
+}) => {
   const [activeTab, setActiveTab] = useState<'write' | 'list'>('write');
   const [rating, setRating] = useState<number>(5);
   const [hoverRating, setHoverRating] = useState<number | null>(null);
@@ -48,6 +58,9 @@ export const RatingReviewModal: React.FC<Props> = ({ isOpen, onClose, user }) =>
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitSuccess, setSubmitSuccess] = useState<boolean>(false);
   const [filterStar, setFilterStar] = useState<number | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Real-time Firestore state
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -115,6 +128,21 @@ export const RatingReviewModal: React.FC<Props> = ({ isOpen, onClose, user }) =>
     } catch (err) {
       console.error('Failed to submit review:', err);
       setIsSubmitting(false);
+    }
+  };
+
+  const handleAdminDelete = async (reviewId: string) => {
+    if (!onDeleteReview || !reviewId) return;
+    setDeletingId(reviewId);
+    setDeleteError(null);
+    const res = await onDeleteReview(reviewId);
+    setDeletingId(null);
+    setConfirmDeleteId(null);
+    if (res.ok) {
+      soundManager.playClick();
+      setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+    } else {
+      setDeleteError(res.error || 'ไม่สามารถลบรีวิวได้');
     }
   };
 
@@ -457,6 +485,20 @@ export const RatingReviewModal: React.FC<Props> = ({ isOpen, onClose, user }) =>
                   </button>
                 </div>
 
+                {/* Admin Delete Error Banner */}
+                {deleteError && (
+                  <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-bold">
+                    {deleteError}
+                  </div>
+                )}
+
+                {isAdmin && (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-100 dark:bg-amber-950/50 border border-amber-400 dark:border-amber-700 text-amber-950 dark:text-amber-200 text-[11px] font-black">
+                    <Shield className="h-3.5 w-3.5 shrink-0" />
+                    <span>โหมดแอดมิน: สามารถกดปุ่มถังขยะเพื่อลบรีวิวที่ไม่เหมาะสมได้ทันที</span>
+                  </div>
+                )}
+
                 {/* Reviews List */}
                 <div className="space-y-2.5 max-h-[360px] overflow-y-auto pr-0.5">
                   {filteredReviews.length === 0 ? (
@@ -476,55 +518,94 @@ export const RatingReviewModal: React.FC<Props> = ({ isOpen, onClose, user }) =>
                       </button>
                     </div>
                   ) : (
-                    filteredReviews.map((rev) => (
-                      <div
-                        key={rev.id || `${rev.userId}_${rev.timestamp}`}
-                        className="p-3.5 rounded-2xl bg-white dark:bg-zinc-900 border-2 border-slate-200 dark:border-zinc-800 shadow-2xs space-y-1.5"
-                      >
-                        {/* Header: Avatar, Name, Rating & Time */}
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <PlayerAvatar
-                              avatar={rev.userAvatar || 'star'}
-                              name={rev.userName}
-                              size="sm"
-                              className="border border-slate-900/10 dark:border-zinc-700"
-                            />
-                            <div>
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-xs font-black text-slate-900 dark:text-white">
-                                  {rev.userName || 'ผู้เล่นทั่วไป'}
+                    filteredReviews.map((rev) => {
+                      const revId = rev.id || '';
+                      return (
+                        <div
+                          key={revId || `${rev.userId}_${rev.timestamp}`}
+                          className="p-3.5 rounded-2xl bg-white dark:bg-zinc-900 border-2 border-slate-200 dark:border-zinc-800 shadow-2xs space-y-1.5"
+                        >
+                          {/* Header: Avatar, Name, Rating & Time */}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <PlayerAvatar
+                                avatar={rev.userAvatar || 'star'}
+                                name={rev.userName}
+                                size="sm"
+                                className="border border-slate-900/10 dark:border-zinc-700"
+                              />
+                              <div>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-black text-slate-900 dark:text-white">
+                                    {rev.userName || 'ผู้เล่นทั่วไป'}
+                                  </span>
+                                </div>
+                                <span className="text-[10px] text-slate-400 tabular-nums">
+                                  {formatRelativeThaiTime(rev.timestamp)}
                                 </span>
                               </div>
-                              <span className="text-[10px] text-slate-400 tabular-nums">
-                                {formatRelativeThaiTime(rev.timestamp)}
-                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              {/* Star Icons for this review */}
+                              <div className="flex items-center gap-0.5">
+                                {[1, 2, 3, 4, 5].map((s) => (
+                                  <Star
+                                    key={s}
+                                    className={`h-3 w-3 ${
+                                      s <= rev.rating
+                                        ? 'fill-amber-400 text-amber-500'
+                                        : 'fill-transparent text-slate-200 dark:text-zinc-700'
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+
+                              {isAdmin && onDeleteReview && revId && (
+                                confirmDeleteId === revId ? (
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={deletingId === revId}
+                                      onClick={() => handleAdminDelete(revId)}
+                                      className="px-2 py-0.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black cursor-pointer disabled:opacity-50"
+                                    >
+                                      {deletingId === revId ? 'กำลังลบ...' : 'ยืนยันลบ'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteId(null)}
+                                      className="px-1.5 py-0.5 rounded-lg bg-slate-200 dark:bg-zinc-800 text-slate-700 dark:text-slate-300 text-[10px] font-bold cursor-pointer"
+                                    >
+                                      ยกเลิก
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      soundManager.playClick();
+                                      setConfirmDeleteId(revId);
+                                    }}
+                                    title="ลบรีวิวนี้ (แอดมิน)"
+                                    className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )
+                              )}
                             </div>
                           </div>
 
-                          {/* Star Icons for this review */}
-                          <div className="flex items-center gap-0.5">
-                            {[1, 2, 3, 4, 5].map((s) => (
-                              <Star
-                                key={s}
-                                className={`h-3 w-3 ${
-                                  s <= rev.rating
-                                    ? 'fill-amber-400 text-amber-500'
-                                    : 'fill-transparent text-slate-200 dark:text-zinc-700'
-                                }`}
-                              />
-                            ))}
-                          </div>
+                          {/* Comment Body */}
+                          {rev.comment && (
+                            <p className="text-xs text-slate-700 dark:text-slate-300 font-medium leading-relaxed pl-10">
+                              {rev.comment}
+                            </p>
+                          )}
                         </div>
-
-                        {/* Comment Body */}
-                        {rev.comment && (
-                          <p className="text-xs text-slate-700 dark:text-slate-300 font-medium leading-relaxed pl-10">
-                            {rev.comment}
-                          </p>
-                        )}
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </motion.div>

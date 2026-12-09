@@ -2,6 +2,18 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { UserProfile } from '../types';
 import { getLocalBackupLogs } from '../services/analytics';
 import {
+  checkUsernameAvailabilityFirestore,
+  hydratePlayerFromFirestore,
+  registerAccountFirestore,
+  loginAccountFirestore,
+  signInWithGoogleEmailFirestore,
+  changePasswordFirestore,
+  updateProfileFirestore,
+  syncScoreToFirestore,
+  verifyAdminCredentials,
+  sanitizeDocId
+} from '../services/onlineAuthService';
+import {
   unlockAchievement,
   checkStreakAchievements,
   recordModePlayed,
@@ -56,14 +68,11 @@ function createFreshGuestProfile(): UserProfile {
 }
 
 export function useAuth() {
-  // Keep signed auth token strictly in memory (never written to localStorage/sessionStorage)
-  const [authToken, setAuthToken] = useState<string | null>(null);
-  const authTokenRef = useRef<string | null>(null);
+  const [hasActiveSession, setHasActiveSession] = useState<boolean>(false);
 
-  const updateMemoryToken = useCallback((token: string | null) => {
-    authTokenRef.current = token;
-    setAuthToken(token);
-  }, []);
+  // Admin state and action proof are held strictly in memory (never written to localStorage/sessionStorage)
+  const [isAdmin, setIsAdmin] = useState<boolean>(false);
+  const adminProofRef = useRef<string | null>(null);
 
   const [user, setUser] = useState<UserProfile>(() => {
     const randomSuffix = Math.floor(Math.random() * 9000 + 1000);
@@ -75,6 +84,7 @@ export function useAuth() {
         if (parsed && typeof parsed === 'object') {
           return {
             ...parsed,
+            id: sanitizeDocId(typeof parsed.id === 'string' ? parsed.id : `guest-${Date.now()}`),
             name: sanitizeUserName(parsed.name, defaultName),
             avatar: typeof parsed.avatar === 'string' && parsed.avatar.trim() ? parsed.avatar : 'flask'
           };
@@ -95,236 +105,147 @@ export function useAuth() {
     }
   }, [user]);
 
-  // Sync to server on mount and adopt server-enforced unique username / password status
+  // Hydrate latest cloud stats from Firebase Firestore on mount
   useEffect(() => {
-    fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(user)
-    })
-      .then(res => res.json())
-      .then(data => {
-        if (data.user) {
-          setUser(prev => ({
-            ...prev,
-            name: sanitizeUserName(data.user.name, prev.name),
-            hasPassword: Boolean(data.user.hasPassword),
-            isGuest: typeof data.user.isGuest === 'boolean' ? data.user.isGuest : prev.isGuest,
-            totalPoints: Math.max(prev.totalPoints, data.user.totalPoints || 0),
-            level: Math.max(prev.level, data.user.level || 1),
-            gamesPlayed: Math.max(prev.gamesPlayed, data.user.gamesPlayed || 0),
-            wins: Math.max(prev.wins, data.user.wins || 0),
-            unlockedAchievements: Array.from(new Set([...(prev.unlockedAchievements || []), ...(data.user.unlockedAchievements || [])])),
-            modesPlayed: Array.from(new Set([...(prev.modesPlayed || []), ...(data.user.modesPlayed || [])]))
-          }));
-        }
-      })
-      .catch(() => {
-        // offline or loading
-      });
+    let active = true;
+    hydratePlayerFromFirestore(user).then((cloudUser) => {
+      if (!active || !cloudUser) return;
+      setUser((prev) => ({
+        ...prev,
+        ...cloudUser,
+        name: sanitizeUserName(cloudUser.name, prev.name)
+      }));
+      if (cloudUser.hasPassword) {
+        setHasActiveSession(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const checkUsernameAvailability = useCallback(async (username: string): Promise<UsernameCheckResult> => {
-    const trimmed = username.trim();
-    if (trimmed.length < 2) {
-      return { available: false, reason: 'ชื่อผู้ใช้ต้องมีอย่างน้อย 2 ตัวอักษร' };
-    }
-    try {
-      const params = new URLSearchParams({
-        username: trimmed,
-        excludeUserId: user.id
-      });
-      const res = await fetch(`/api/auth/check-username?${params.toString()}`);
-      if (!res.ok) {
-        return { available: true };
-      }
-      const data = await res.json();
-      return {
-        available: Boolean(data.available),
-        reason: typeof data.reason === 'string' ? data.reason : undefined
-      };
-    } catch {
-      return { available: true };
-    }
+    return checkUsernameAvailabilityFirestore(username, user.id);
   }, [user.id]);
 
   const registerWithPassword = useCallback(async (
     username: string,
     password: string,
-    avatar?: string
+    avatar?: string,
+    email?: string
   ): Promise<AuthActionResult> => {
-    try {
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: username.trim(),
-          password,
-          avatar: avatar || user.avatar || 'flask',
-          currentGuestId: user.isGuest ? user.id : undefined,
-          guestStats: user.isGuest
-            ? {
-                totalPoints: user.totalPoints,
-                wins: user.wins,
-                gamesPlayed: user.gamesPlayed,
-                highestCombo: user.highestCombo,
-                accuracy: user.accuracy,
-                totalAnswered: user.totalAnswered,
-                unlockedAchievements: user.unlockedAchievements || [],
-                modesPlayed: user.modesPlayed || []
-              }
-            : undefined
-        })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.user) {
-        return {
-          ok: false,
-          error: data.error || 'ไม่สามารถสมัครสมาชิกได้ กรุณาลองใหม่'
-        };
-      }
-
-      if (typeof data.token === 'string') {
-        updateMemoryToken(data.token);
-      }
-
-      const registeredUser: UserProfile = {
-        ...data.user,
-        name: sanitizeUserName(data.user.name, username.trim()),
+    const res = await registerAccountFirestore(
+      username,
+      password,
+      avatar || user.avatar || 'flask',
+      user,
+      email
+    );
+    if (res.ok && res.user) {
+      setHasActiveSession(true);
+      setUser((prev) => ({
+        ...prev,
+        ...res.user!,
+        name: sanitizeUserName(res.user!.name, username.trim()),
         isGuest: false,
         hasPassword: true
-      };
-      setUser(registeredUser);
-      return { ok: true, user: registeredUser };
-    } catch {
-      return { ok: false, error: 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง' };
+      }));
     }
-  }, [user, updateMemoryToken]);
+    return res;
+  }, [user]);
 
   const loginWithPassword = useCallback(async (
+    identifier: string,
+    password: string
+  ): Promise<AuthActionResult> => {
+    const res = await loginAccountFirestore(identifier, password);
+    if (res.ok && res.user) {
+      setHasActiveSession(true);
+      setUser({
+        ...res.user,
+        name: sanitizeUserName(res.user.name, identifier.trim()),
+        isGuest: false,
+        hasPassword: true,
+        unlockedAchievements: Array.isArray(res.user.unlockedAchievements) ? res.user.unlockedAchievements : [],
+        modesPlayed: Array.isArray(res.user.modesPlayed) ? res.user.modesPlayed : [],
+        achievementsProgress: {},
+        exploredElements: []
+      });
+    }
+    return res;
+  }, []);
+
+  const signInWithGooglePopup = useCallback(async (): Promise<AuthActionResult> => {
+    const res = await signInWithGoogleEmailFirestore(user);
+    if (res.ok && res.user) {
+      setHasActiveSession(true);
+      setUser((prev) => ({
+        ...prev,
+        ...res.user!,
+        isGuest: false
+      }));
+    }
+    return res;
+  }, [user]);
+
+  const loginAsAdmin = useCallback(async (
     username: string,
     password: string
   ): Promise<AuthActionResult> => {
-    try {
-      const res = await fetch('/api/auth/login-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          username: username.trim(),
-          password
-        })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.user) {
-        return {
-          ok: false,
-          error: data.error || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'
-        };
-      }
-
-      if (typeof data.token === 'string') {
-        updateMemoryToken(data.token);
-      }
-
-      const restoredUser: UserProfile = {
-        ...data.user,
-        name: sanitizeUserName(data.user.name, username.trim()),
-        isGuest: false,
-        hasPassword: true,
-        unlockedAchievements: Array.isArray(data.user.unlockedAchievements) ? data.user.unlockedAchievements : [],
-        modesPlayed: Array.isArray(data.user.modesPlayed) ? data.user.modesPlayed : []
-      };
-      setUser(restoredUser);
-      return { ok: true, user: restoredUser };
-    } catch {
-      return { ok: false, error: 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง' };
+    const res = await verifyAdminCredentials(username, password);
+    if (res.ok && res.adminProof) {
+      adminProofRef.current = res.adminProof;
+      setIsAdmin(true);
+      return { ok: true };
     }
-  }, [updateMemoryToken]);
+    return { ok: false, error: res.error || 'ชื่อผู้ใช้หรือรหัสผ่านแอดมินไม่ถูกต้อง' };
+  }, []);
+
+  const logoutAdmin = useCallback(() => {
+    adminProofRef.current = null;
+    setIsAdmin(false);
+  }, []);
+
+  const getAdminProof = useCallback(() => adminProofRef.current, []);
 
   const setAccountPassword = useCallback(async (
     newPassword: string,
     currentPassword?: string
   ): Promise<AuthActionResult> => {
-    try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (authTokenRef.current) {
-        headers.Authorization = `Bearer ${authTokenRef.current}`;
-      }
-      const res = await fetch('/api/auth/set-password', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          userId: user.id,
-          currentPassword,
-          newPassword
-        })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.user) {
-        return {
-          ok: false,
-          error: data.error || 'ไม่สามารถตั้งรหัสผ่านได้'
-        };
-      }
-
-      if (typeof data.token === 'string') {
-        updateMemoryToken(data.token);
-      }
-
-      const updatedUser: UserProfile = {
-        ...user,
-        ...data.user,
-        name: sanitizeUserName(data.user.name, user.name),
+    const res = await changePasswordFirestore(user, newPassword, currentPassword);
+    if (res.ok && res.user) {
+      setHasActiveSession(true);
+      setUser((prev) => ({
+        ...prev,
+        ...res.user!,
         isGuest: false,
         hasPassword: true
-      };
-      setUser(updatedUser);
-      return { ok: true, user: updatedUser };
-    } catch {
-      return { ok: false, error: 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง' };
+      }));
     }
-  }, [user, updateMemoryToken]);
+    return res;
+  }, [user]);
 
   const loginWithGoogle = useCallback(async (googleData: { name: string; email: string; avatar?: string; id?: string }) => {
-    const userId = googleData.id || `google-${googleData.email.replace(/[^a-zA-Z0-9]/g, '_')}`;
-    const updatedUser: UserProfile = {
+    const userId = sanitizeDocId(googleData.id || `google-${googleData.email.replace(/[^a-zA-Z0-9]/g, '_')}`);
+    const nextUser: UserProfile = {
       ...user,
       id: userId,
-      name: googleData.name,
+      name: sanitizeUserName(googleData.name, user.name),
       email: googleData.email,
       avatar: googleData.avatar || 'atom',
       isGuest: false
     };
-
-    setUser(updatedUser);
-
-    try {
-      const res = await fetch('/api/auth/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: userId,
-          name: googleData.name,
-          email: googleData.email,
-          avatar: googleData.avatar || 'atom'
-        })
-      });
-      const data = await res.json();
-      if (data.user) {
-        setUser(prev => ({
-          ...data.user,
-          name: sanitizeUserName(data.user.name, prev.name),
-          unlockedAchievements: Array.from(new Set([...(prev.unlockedAchievements || []), ...(data.user.unlockedAchievements || [])])),
-          modesPlayed: Array.from(new Set([...(prev.modesPlayed || []), ...(data.user.modesPlayed || [])]))
-        }));
-      }
-    } catch (e) {
-      console.error('Error logging in with Google on server:', e);
+    setUser(nextUser);
+    const hydrated = await hydratePlayerFromFirestore(nextUser);
+    if (hydrated) {
+      setUser(hydrated);
+    } else {
+      await updateProfileFirestore(nextUser, nextUser.name, nextUser.avatar);
     }
   }, [user]);
 
   const logout = useCallback(() => {
-    updateMemoryToken(null);
+    setHasActiveSession(false);
     const guestUser = createFreshGuestProfile();
     setUser(guestUser);
     try {
@@ -332,60 +253,22 @@ export function useAuth() {
     } catch {
       // ignore
     }
-  }, [updateMemoryToken]);
+  }, []);
 
   const updateProfile = useCallback(async (name: string, avatar?: string): Promise<AuthActionResult> => {
     const cleanName = sanitizeUserName(name, user.name);
     const cleanAvatar = typeof avatar === 'string' && avatar.trim() ? avatar : (user.avatar || 'flask');
 
-    try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (authTokenRef.current) {
-        headers.Authorization = `Bearer ${authTokenRef.current}`;
-      }
-      const res = await fetch('/api/auth/profile', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          userId: user.id,
-          name: cleanName,
-          avatar: cleanAvatar
-        })
-      });
-      const contentType = res.headers.get('content-type') || '';
-      if (res.status === 404 || !contentType.includes('application/json')) {
-        // Static hosting fallback (e.g., GitHub Pages without Express backend)
-        const localUpdated: UserProfile = {
-          ...user,
-          name: cleanName,
-          avatar: cleanAvatar
-        };
-        setUser(localUpdated);
-        return { ok: true, user: localUpdated };
-      }
-
-      const data = await res.json();
-      if (!res.ok || !data.user) {
-        return {
-          ok: false,
-          error: data.error || 'ไม่สามารถเปลี่ยนชื่อได้ กรุณาลองชื่ออื่น'
-        };
-      }
-
-      const updated: UserProfile = {
-        ...user,
-        ...data.user,
-        name: sanitizeUserName(data.user.name, cleanName),
-        avatar: data.user.avatar || cleanAvatar
-      };
-      setUser(updated);
-      return { ok: true, user: updated };
-    } catch {
-      return {
-        ok: false,
-        error: 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อตรวจสอบชื่อซ้ำได้ กรุณาลองใหม่'
-      };
+    const res = await updateProfileFirestore(user, cleanName, cleanAvatar);
+    if (res.ok && res.user) {
+      setUser((prev) => ({
+        ...prev,
+        ...res.user!,
+        name: sanitizeUserName(res.user!.name, cleanName),
+        avatar: res.user!.avatar || cleanAvatar
+      }));
     }
+    return res;
   }, [user]);
 
   const addScore = useCallback(async (
@@ -398,105 +281,83 @@ export function useAuth() {
     if (points <= 0) return;
 
     const localLogs = getLocalBackupLogs();
-    const userLogs = localLogs.filter(l => l.userId === user.id);
+    const userLogs = localLogs.filter((l) => l.userId === user.id);
     const userTotalAnswered = stats?.totalAnswered ?? (userLogs.length > 0 ? userLogs.length : 1);
-    const userTotalCorrect = stats?.totalCorrect ?? (userLogs.length > 0 ? userLogs.filter(l => l.isCorrect).length : (wonMatch ? 1 : 0));
+    const userTotalCorrect = stats?.totalCorrect ?? (userLogs.length > 0 ? userLogs.filter((l) => l.isCorrect).length : (wonMatch ? 1 : 0));
     const userAccuracy = stats?.accuracy ?? (userTotalAnswered > 0 ? Math.round((userTotalCorrect / userTotalAnswered) * 100) : undefined);
 
-    let nextUser: UserProfile = { ...user };
+    const newTotal = user.totalPoints + points;
+    const newLevel = Math.max(1, Math.floor(newTotal / 500) + 1);
+    const newWins = wonMatch ? user.wins + 1 : user.wins;
+    const newHighest = Math.max(user.highestCombo, combo);
 
-    setUser(prev => {
-      const newTotal = prev.totalPoints + points;
-      const newLevel = Math.max(1, Math.floor(newTotal / 500) + 1);
-      const newWins = wonMatch ? prev.wins + 1 : prev.wins;
-      const newHighest = Math.max(prev.highestCombo, combo);
+    let nextUser: UserProfile = {
+      ...user,
+      totalPoints: newTotal,
+      level: newLevel,
+      gamesPlayed: user.gamesPlayed + 1,
+      wins: newWins,
+      highestCombo: newHighest,
+      accuracy: userAccuracy ?? user.accuracy,
+      totalAnswered: (user.totalAnswered || 0) + (stats?.totalAnswered || 1)
+    };
 
-      let updated: UserProfile = {
-        ...prev,
-        totalPoints: newTotal,
-        level: newLevel,
-        gamesPlayed: prev.gamesPlayed + 1,
-        wins: newWins,
-        highestCombo: newHighest,
-        accuracy: userAccuracy ?? prev.accuracy,
-        totalAnswered: (prev.totalAnswered || 0) + (stats?.totalAnswered || 1)
-      };
-
-      if (newTotal >= 1000) {
-        updated = checkScoreMilestones(updated);
-      }
-
-      nextUser = updated;
-      return updated;
-    });
-
-    try {
-      await fetch('/api/score', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: user.id,
-          name: user.name,
-          avatar: user.avatar,
-          pointsAdded: points,
-          wonMatch,
-          combo,
-          gameMode,
-          accuracy: userAccuracy,
-          totalAnswered: stats?.totalAnswered || 1,
-          totalCorrect: stats?.totalCorrect || (wonMatch ? 1 : 0),
-          unlockedAchievements: nextUser.unlockedAchievements || user.unlockedAchievements || [],
-          modesPlayed: nextUser.modesPlayed || user.modesPlayed || []
-        })
-      });
-    } catch (e) {
-      console.error('Error recording score:', e);
+    if (newTotal >= 1000) {
+      nextUser = checkScoreMilestones(nextUser);
     }
+
+    setUser(nextUser);
+    await syncScoreToFirestore(nextUser, points, gameMode);
   }, [user]);
 
   // Achievement Trigger Actions
   const recordStreak = useCallback((streak: number) => {
-    setUser(prev => checkStreakAchievements(prev, streak, addScore));
+    setUser((prev) => checkStreakAchievements(prev, streak, addScore));
   }, [addScore]);
 
   const recordMode = useCallback((modeName: 'quiz' | 'battle' | 'grid' | 'match' | 'explorer') => {
-    setUser(prev => recordModePlayed(prev, modeName, addScore));
+    setUser((prev) => recordModePlayed(prev, modeName, addScore));
   }, [addScore]);
 
   const recordBattleWin = useCallback((opponent: { id?: string; name?: string }) => {
-    setUser(prev => recordBattleWinUtil(prev, opponent, addScore));
+    setUser((prev) => recordBattleWinUtil(prev, opponent, addScore));
   }, [addScore]);
 
   const recordGridPlacement = useCallback(() => {
-    setUser(prev => recordGridPlacementSuccess(prev, addScore));
+    setUser((prev) => recordGridPlacementSuccess(prev, addScore));
   }, [addScore]);
 
   const recordPropertyMatch = useCallback(() => {
-    setUser(prev => recordPropertyMatchSuccess(prev, addScore));
+    setUser((prev) => recordPropertyMatchSuccess(prev, addScore));
   }, [addScore]);
 
   const recordExplorerElement = useCallback((symbol: string) => {
-    setUser(prev => recordExplorerElementView(prev, symbol, addScore));
+    setUser((prev) => recordExplorerElementView(prev, symbol, addScore));
   }, [addScore]);
 
   const recordExplorer = useCallback((symbol?: string) => {
-    setUser(prev => recordExplorerElementView(prev, symbol || 'H', addScore));
+    setUser((prev) => recordExplorerElementView(prev, symbol || 'H', addScore));
   }, [addScore]);
 
   const recordReview = useCallback(() => {
-    setUser(prev => recordReviewSuccess(prev, addScore));
+    setUser((prev) => recordReviewSuccess(prev, addScore));
   }, [addScore]);
 
   const unlockById = useCallback((achievementId: string) => {
-    setUser(prev => unlockAchievement(prev, achievementId, addScore));
+    setUser((prev) => unlockAchievement(prev, achievementId, addScore));
   }, [addScore]);
 
   return {
     user,
-    hasActiveSession: Boolean(authToken),
+    hasActiveSession,
+    isAdmin,
     setUser,
     registerWithPassword,
     loginWithPassword,
+    signInWithGooglePopup,
+    loginAsAdmin,
+    logoutAdmin,
+    getAdminProof,
     setAccountPassword,
     checkUsernameAvailability,
     loginWithGoogle,
