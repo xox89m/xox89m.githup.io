@@ -285,10 +285,10 @@ export const GuideModal: React.FC<GuideModalProps> = ({
                 <div className="border-2 border-slate-900 dark:border-zinc-800 rounded-2xl p-3.5 bg-slate-50 dark:bg-zinc-950 shadow-xs">
                   <div className="flex items-center gap-2 font-black text-slate-900 dark:text-white mb-1">
                     <Cloud className="h-5 w-5 text-sky-500 shrink-0" />
-                    <span>Google Sign-In & Offline Support</span>
+                    <span>ระบบบัญชีและบันทึกข้อมูล</span>
                   </div>
-                  <p className="text-slate-600 dark:text-slate-400 text-xs">
-                    เข้าสู่ระบบด้วยบัญชี Google เพื่อซิงค์คะแนนและเหรียญตราข้ามเครื่อง หรือจะเล่นโหมดออฟไลน์เมื่อไม่มีเน็ตก็ได้
+                  <p className="text-slate-700 dark:text-slate-400 text-xs">
+                    สมัครหรือเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน เพื่อบันทึกคะแนนและสถิติไว้เล่นต่อครั้งหน้าได้ไม่หาย
                   </p>
                 </div>
               </div>

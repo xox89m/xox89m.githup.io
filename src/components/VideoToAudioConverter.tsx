@@ -313,13 +313,13 @@ export const VideoToAudioConverter: React.FC<Props> = ({ onTrackAdded }) => {
   return (
     <div className="space-y-3.5">
       {/* Intro card */}
-      <div className="p-3.5 rounded-2xl bg-white/6 border border-white/10 space-y-1">
+      <div className="p-3 rounded-2xl bg-white/6 border border-white/10">
         <div className="text-xs font-bold text-white flex items-center gap-1.5">
           <Film className="h-4 w-4 text-emerald-400 shrink-0" />
-          <span>แปลงคลิปวิดีโอเป็นเพลง (ไม่มีโฆษณา 100%)</span>
+          <span>แปลงคลิปวิดีโอเป็นเพลง</span>
         </div>
-        <p className="text-[11px] text-zinc-400 leading-relaxed">
-          เลือกคลิปจากเครื่อง (MP4, MOV, WebM, คลิปสั้น หรือไฟล์เสียง) เพื่อแยกเสียง ตัดท่อนที่ไม่ต้องการ ปรับความดัง แล้วเพิ่มเข้าเครื่องเล่นได้ทันที
+        <p className="text-[11px] text-zinc-400 mt-0.5">
+          เลือกคลิปจากเครื่องเพื่อดึงเสียงและตัดท่อนที่ต้องการได้ทันที
         </p>
       </div>
 
@@ -336,16 +336,16 @@ export const VideoToAudioConverter: React.FC<Props> = ({ onTrackAdded }) => {
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="w-full min-h-[124px] p-5 rounded-2xl border border-dashed border-white/25 bg-white/5 hover:bg-white/10 hover:border-emerald-400/60 transition flex flex-col items-center justify-center gap-2 text-center cursor-pointer"
+          className="w-full min-h-[120px] p-5 rounded-2xl border border-dashed border-white/25 bg-white/5 hover:bg-white/10 hover:border-emerald-400/60 transition flex flex-col items-center justify-center gap-2 text-center cursor-pointer"
         >
           <div className="h-11 w-11 rounded-2xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-300">
             <Film className="h-5 w-5" />
           </div>
           <div className="text-xs sm:text-sm font-bold text-white">
-            แตะเพื่อเลือกคลิปวิดีโอหรือไฟล์เสียงจากเครื่อง
+            แตะเพื่อเลือกคลิปวิดีโอหรือไฟล์เสียง
           </div>
           <div className="text-[11px] text-zinc-400">
-            MP4 · MOV · WebM · M4A · MP3 · WAV (สูงสุด 150 MB)
+            รองรับไฟล์วิดีโอและเสียง สูงสุด 150 MB
           </div>
         </button>
       ) : (
@@ -526,7 +526,7 @@ export const VideoToAudioConverter: React.FC<Props> = ({ onTrackAdded }) => {
                   }`}
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5" />
-                  <span>Fade เข้า-ออก</span>
+                  <span>ค่อยๆ ดัง-เบา</span>
                 </button>
 
                 <button
@@ -534,7 +534,7 @@ export const VideoToAudioConverter: React.FC<Props> = ({ onTrackAdded }) => {
                   onClick={() => setQuality((q) => (q === 'standard' ? 'compact' : 'standard'))}
                   className="min-h-[40px] px-3 rounded-xl text-[11px] font-bold bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-200 cursor-pointer transition"
                 >
-                  คุณภาพ: {quality === 'standard' ? 'ชัดสูง 44.1kHz' : 'ประหยัดพื้นที่ 22kHz'}
+                  เสียง: {quality === 'standard' ? 'ชัดสูง' : 'ไฟล์เล็ก'}
                 </button>
               </div>
             </div>

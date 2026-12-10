@@ -63,13 +63,11 @@ export default function App() {
     isAdmin,
     registerWithPassword,
     loginWithPassword,
-    signInWithGooglePopup,
     loginAsAdmin,
     logoutAdmin,
     getAdminProof,
     setAccountPassword,
     checkUsernameAvailability,
-    loginWithGoogle,
     logout,
     updateProfile,
     addScore,
@@ -347,7 +345,7 @@ export default function App() {
 
   return (
     <div
-      className={`app-shell ${activeScreen === 'home' ? 'app-shell--home-mobile' : ''} bg-slate-50 dark:bg-black text-slate-900 dark:text-slate-100 selection:bg-blue-200 dark:selection:bg-blue-900 transition-colors duration-200`}
+      className={`app-shell ${activeScreen === 'home' ? 'app-shell--home-mobile' : ''} bg-[#dce5f0] dark:bg-black text-slate-950 dark:text-slate-100 selection:bg-blue-200 dark:selection:bg-blue-900 transition-colors duration-200`}
       style={{ fontFamily: "'Mali', 'Sarabun', sans-serif" }}
     >
       {/* Responsive Navbar (Distinct Mobile & Desktop Bars via CSS Media Queries) */}
@@ -397,7 +395,7 @@ export default function App() {
                     <div className="text-xs font-black text-slate-900 dark:text-white truncate">
                       สวัสดี, {user.name}
                     </div>
-                    <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate">
+                    <div className="text-[10px] font-bold text-slate-700 dark:text-slate-400 truncate">
                       เลือกโหมดที่ต้องการฝึกเล่นได้เลย
                     </div>
                   </div>
@@ -422,9 +420,9 @@ export default function App() {
                       soundManager.playClick();
                       openAuthModal('achievements');
                     }}
-                    className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-100 dark:bg-zinc-900 text-amber-900 dark:text-amber-300 border border-slate-900 dark:border-zinc-700 text-[10px] font-black shrink-0 cursor-pointer"
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-100 dark:bg-zinc-900 text-amber-950 dark:text-amber-300 border border-slate-900 dark:border-zinc-700 text-[10px] font-black shrink-0 cursor-pointer"
                   >
-                    <Award className="h-3 w-3 text-amber-600 dark:text-amber-400 shrink-0" />
+                    <Award className="h-3 w-3 text-amber-700 dark:text-amber-400 shrink-0" />
                     <span>{unlockedCount}/{ALL_ACHIEVEMENTS.length} เหรียญ</span>
                   </button>
                 )}
@@ -433,11 +431,11 @@ export default function App() {
               {/* Vertical Full-Width Game Mode Cards (Scrollable with Bottom Padding above Fixed Bottom Nav) */}
               <div className="mobile-modes-list">
                 <div className="flex items-center justify-between px-1 pt-0.5">
-                  <h3 className="text-xs font-black text-slate-800 dark:text-slate-200 tracking-wide">
+                  <h3 className="text-xs font-black text-slate-900 dark:text-slate-200 tracking-wide">
                     เลือกโหมดการเล่น
                   </h3>
-                  <span className="text-[11px] text-blue-600 dark:text-cyan-400 font-bold">
-                    5 โหมดพร้อมเล่น & ระบบให้คะแนน
+                  <span className="text-[11px] text-blue-800 dark:text-cyan-400 font-bold">
+                    5 โหมดพร้อมเล่น
                   </span>
                 </div>
 
@@ -510,27 +508,27 @@ export default function App() {
                     soundManager.playClick();
                     setActiveScreen('grid');
                   }}
-                  className="w-full flex items-center justify-between gap-3.5 p-4 rounded-2xl bg-emerald-100 dark:bg-zinc-950 text-emerald-950 dark:text-emerald-200 border-2 border-slate-900 dark:border-zinc-700 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#000000] active:translate-y-0.5 transition text-left cursor-pointer"
+                  className="w-full flex items-center justify-between gap-3.5 p-4 rounded-2xl bg-emerald-200/85 dark:bg-zinc-950 text-emerald-950 dark:text-emerald-200 border-2 border-slate-900 dark:border-zinc-700 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#000000] active:translate-y-0.5 transition text-left cursor-pointer"
                 >
                   <div className="flex items-center gap-3.5 min-w-0 flex-1">
                     <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 shadow-sm">
-                      <Puzzle className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+                      <Puzzle className="h-6 w-6 text-emerald-700 dark:text-emerald-400" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-base font-black text-slate-900 dark:text-white leading-snug">
+                        <span className="text-base font-black text-slate-950 dark:text-white leading-snug">
                           โหมดจัดเรียงตารางธาตุ
                         </span>
-                        <span className="bg-emerald-200 dark:bg-emerald-950 text-emerald-900 dark:text-emerald-300 text-[10px] font-black px-2 py-0.5 rounded-md border border-emerald-400 dark:border-emerald-700 shrink-0">
+                        <span className="bg-emerald-300/90 dark:bg-emerald-950 text-emerald-950 dark:text-emerald-300 text-[10px] font-black px-2 py-0.5 rounded-md border border-emerald-600/60 dark:border-emerald-700 shrink-0">
                           ฝึกหมู่-คาบ
                         </span>
                       </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 font-semibold leading-snug mt-0.5">
-                        ลากหรือแตะวางธาตุหลากสีลงในตารางให้ตรงหมู่และคาบ
+                      <p className="text-xs text-slate-800 dark:text-slate-300 font-semibold leading-snug mt-0.5">
+                        ลากหรือแตะวางธาตุลงในตารางให้ตรงหมู่และคาบ
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="h-5 w-5 text-slate-600 dark:text-slate-300 shrink-0" />
+                  <ChevronRight className="h-5 w-5 text-slate-800 dark:text-slate-300 shrink-0" />
                 </button>
 
                 {/* Card 4: Property Match */}
@@ -540,27 +538,27 @@ export default function App() {
                     soundManager.playClick();
                     setActiveScreen('match');
                   }}
-                  className="w-full flex items-center justify-between gap-3.5 p-4 rounded-2xl bg-blue-100 dark:bg-zinc-950 text-blue-950 dark:text-blue-200 border-2 border-slate-900 dark:border-zinc-700 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#000000] active:translate-y-0.5 transition text-left cursor-pointer"
+                  className="w-full flex items-center justify-between gap-3.5 p-4 rounded-2xl bg-sky-200/85 dark:bg-zinc-950 text-blue-950 dark:text-blue-200 border-2 border-slate-900 dark:border-zinc-700 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#000000] active:translate-y-0.5 transition text-left cursor-pointer"
                 >
                   <div className="flex items-center gap-3.5 min-w-0 flex-1">
                     <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 shadow-sm">
-                      <Link2 className="h-6 w-6 text-blue-600 dark:text-blue-400" />
+                      <Link2 className="h-6 w-6 text-blue-700 dark:text-blue-400" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-base font-black text-slate-900 dark:text-white leading-snug">
+                        <span className="text-base font-black text-slate-950 dark:text-white leading-snug">
                           โหมดจับคู่ธาตุ-คุณสมบัติ
                         </span>
-                        <span className="bg-blue-200 dark:bg-blue-950 text-blue-900 dark:text-cyan-300 text-[10px] font-black px-2 py-0.5 rounded-md border border-blue-400 dark:border-blue-700 shrink-0">
+                        <span className="bg-sky-300/90 dark:bg-blue-950 text-blue-950 dark:text-cyan-300 text-[10px] font-black px-2 py-0.5 rounded-md border border-blue-600/60 dark:border-blue-700 shrink-0">
                           จับคู่ไว
                         </span>
                       </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 font-semibold leading-snug mt-0.5">
-                        จับคู่สัญลักษณ์ธาตุกับคุณสมบัติเด่นและการใช้งานจริง
+                      <p className="text-xs text-slate-800 dark:text-slate-300 font-semibold leading-snug mt-0.5">
+                        จับคู่สัญลักษณ์ธาตุกับคุณสมบัติและการใช้งานจริง
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="h-5 w-5 text-slate-600 dark:text-slate-300 shrink-0" />
+                  <ChevronRight className="h-5 w-5 text-slate-800 dark:text-slate-300 shrink-0" />
                 </button>
 
                 {/* Card 5: Periodic Explorer */}
@@ -570,58 +568,71 @@ export default function App() {
                     soundManager.playClick();
                     setActiveScreen('explorer');
                   }}
-                  className="w-full flex items-center justify-between gap-3.5 p-4 rounded-2xl bg-purple-100 dark:bg-zinc-950 text-purple-950 dark:text-purple-200 border-2 border-slate-900 dark:border-zinc-700 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#000000] active:translate-y-0.5 transition text-left cursor-pointer"
+                  className="w-full flex items-center justify-between gap-3.5 p-4 rounded-2xl bg-purple-200/85 dark:bg-zinc-950 text-purple-950 dark:text-purple-200 border-2 border-slate-900 dark:border-zinc-700 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#000000] active:translate-y-0.5 transition text-left cursor-pointer"
                 >
                   <div className="flex items-center gap-3.5 min-w-0 flex-1">
                     <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 shadow-sm">
-                      <BookOpen className="h-6 w-6 text-purple-600 dark:text-purple-400" />
+                      <BookOpen className="h-6 w-6 text-purple-700 dark:text-purple-400" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-base font-black text-slate-900 dark:text-white leading-snug">
+                        <span className="text-base font-black text-slate-950 dark:text-white leading-snug">
                           สารานุกรมตารางธาตุ
                         </span>
-                        <span className="bg-purple-200 dark:bg-purple-950 text-purple-900 dark:text-purple-300 text-[10px] font-black px-2 py-0.5 rounded-md border border-purple-400 dark:border-purple-700 shrink-0">
+                        <span className="bg-purple-300/90 dark:bg-purple-950 text-purple-950 dark:text-purple-300 text-[10px] font-black px-2 py-0.5 rounded-md border border-purple-600/60 dark:border-purple-700 shrink-0">
                           {ELEMENTS.length} ธาตุ
                         </span>
                       </div>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 font-semibold leading-snug mt-0.5">
-                        สืบค้นข้อมูลธาตุทั้งหมด พร้อมเกร็ดวิทยาศาสตร์ครบถ้วน
+                      <p className="text-xs text-slate-800 dark:text-slate-300 font-semibold leading-snug mt-0.5">
+                        ดูข้อมูลธาตุทั้งหมดพร้อมเกร็ดความรู้
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="h-5 w-5 text-slate-600 dark:text-slate-300 shrink-0" />
+                  <ChevronRight className="h-5 w-5 text-slate-800 dark:text-slate-300 shrink-0" />
                 </button>
 
-                {/* Card 6: Rating & Reviews */}
+                {/* Card 6: Rating & Reviews (Soft Organic Integrated Style) */}
                 <button
                   type="button"
                   onClick={() => {
                     soundManager.playClick();
                     setShowRatingModal(true);
                   }}
-                  className="w-full flex items-center justify-between gap-3.5 p-4 rounded-2xl bg-gradient-to-br from-amber-400 via-amber-300 to-yellow-400 dark:from-amber-600 dark:via-amber-700 dark:to-yellow-700 text-slate-950 dark:text-white border-2 border-slate-900 dark:border-zinc-700 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#000000] active:translate-y-0.5 transition text-left cursor-pointer"
+                  className="w-full flex items-center justify-between gap-3.5 p-4 rounded-3xl bg-gradient-to-r from-amber-50 via-white to-orange-50 dark:from-zinc-900 dark:via-zinc-900 dark:to-amber-950/30 text-slate-950 dark:text-white border-2 border-amber-400/90 dark:border-amber-600/50 shadow-sm hover:shadow-md active:scale-[0.99] transition text-left cursor-pointer"
                 >
                   <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-950 border-2 border-slate-900 shadow-sm">
-                      <Star className="h-6 w-6 fill-amber-400 text-amber-400" />
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-amber-400/20 dark:bg-amber-400/15">
+                      <Star className="h-6 w-6 fill-amber-400 text-amber-500 drop-shadow-[0_2px_4px_rgba(245,158,11,0.4)]" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-base font-black leading-snug">ให้คะแนนและรีวิวเกม</span>
-                        <span className="inline-flex items-center gap-0.5 bg-slate-950 text-amber-300 text-[10px] font-black px-2 py-0.5 rounded-md shrink-0">
-                          <span>{reviewStats.averageRating.toFixed(1)}</span>
-                          <Star className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-base font-black text-slate-950 dark:text-white leading-snug">
+                          ให้คะแนนและรีวิวเกม
                         </span>
                       </div>
-                      <p className="text-xs text-slate-900 dark:text-amber-100 font-bold leading-snug mt-0.5">
-                        {reviewStats.totalReviews > 0
-                          ? `คะแนนเฉลี่ย ${reviewStats.averageRating.toFixed(1)} ดาว (${reviewStats.totalReviews} รีวิว)`
-                          : 'แตะเพื่อให้คะแนนดาวและเขียนรีวิวส่งกำลังใจ'}
-                      </p>
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <div className="flex items-center gap-0.5">
+                          {[1, 2, 3, 4, 5].map((s) => (
+                            <Star
+                              key={s}
+                              className={`h-3.5 w-3.5 ${
+                                s <= Math.round(reviewStats.averageRating)
+                                  ? 'fill-amber-400 text-amber-500'
+                                  : 'fill-transparent text-slate-300 dark:text-zinc-700'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <span className="text-xs font-black text-amber-800 dark:text-amber-300 tabular-nums">
+                          {reviewStats.averageRating.toFixed(1)}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-400">
+                          {reviewStats.totalReviews > 0 ? `(${reviewStats.totalReviews} รีวิว)` : '· แตะเพื่อให้ดาว'}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                  <ChevronRight className="h-5 w-5 text-slate-950/70 dark:text-white/80 shrink-0" />
+                  <ChevronRight className="h-5 w-5 text-amber-700 dark:text-amber-300 shrink-0" />
                 </button>
               </div>
 
@@ -826,11 +837,11 @@ export default function App() {
                   {/* Section: Game Modes */}
                   <section className="space-y-3">
                     <div className="flex items-center justify-between px-1">
-                      <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 tracking-wide">
+                      <h3 className="text-sm font-black text-slate-900 dark:text-slate-200 tracking-wide">
                         เลือกโหมดการเล่น
                       </h3>
-                      <span className="text-xs text-blue-600 dark:text-cyan-400 font-bold">
-                        5 โหมดพร้อมเล่น & ระบบให้คะแนน
+                      <span className="text-xs text-blue-800 dark:text-cyan-400 font-bold">
+                        5 โหมดพร้อมเล่น
                       </span>
                     </div>
 
@@ -904,27 +915,27 @@ export default function App() {
                           soundManager.playClick();
                           setActiveScreen('grid');
                         }}
-                        className="w-full bg-emerald-100 dark:bg-black hover:bg-emerald-200 dark:hover:bg-zinc-950 text-emerald-950 dark:text-emerald-200 rounded-3xl p-4 sm:p-5 border-2 border-slate-900 dark:border-zinc-800 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#27272a] flex items-center justify-between gap-4 transition active:translate-y-0.5 text-left cursor-pointer group"
+                        className="w-full bg-emerald-200/85 dark:bg-black hover:bg-emerald-200 dark:hover:bg-zinc-950 text-emerald-950 dark:text-emerald-200 rounded-3xl p-4 sm:p-5 border-2 border-slate-900 dark:border-zinc-800 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#27272a] flex items-center justify-between gap-4 transition active:translate-y-0.5 text-left cursor-pointer group"
                       >
                         <div className="flex items-center gap-4 min-w-0 flex-1">
                           <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-white dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 shadow-sm group-hover:scale-105 transition">
-                            <Puzzle className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+                            <Puzzle className="h-6 w-6 text-emerald-700 dark:text-emerald-400" />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-black text-base text-slate-900 dark:text-white leading-snug">
+                              <span className="font-black text-base text-slate-950 dark:text-white leading-snug">
                                 โหมดจัดเรียงตารางธาตุ
                               </span>
-                              <span className="bg-emerald-200 dark:bg-emerald-950 text-emerald-900 dark:text-emerald-300 text-[11px] font-black px-2 py-0.5 rounded-lg border border-emerald-400 dark:border-emerald-700 shrink-0">
+                              <span className="bg-emerald-300/90 dark:bg-emerald-950 text-emerald-950 dark:text-emerald-300 text-[11px] font-black px-2 py-0.5 rounded-lg border border-emerald-600/60 dark:border-emerald-700 shrink-0">
                                 ฝึกหมู่-คาบ
                               </span>
                             </div>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 font-semibold mt-1 leading-relaxed">
-                              ลากหรือแตะวางธาตุหลากสีลงในตารางให้ตรงหมู่และคาบ
+                            <p className="text-xs text-slate-800 dark:text-slate-300 font-semibold mt-1 leading-relaxed">
+                              ลากหรือแตะวางธาตุลงในตารางให้ตรงหมู่และคาบ
                             </p>
                           </div>
                         </div>
-                        <ChevronRight className="h-5 w-5 text-slate-600 dark:text-slate-300 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                        <ChevronRight className="h-5 w-5 text-slate-800 dark:text-slate-300 shrink-0 group-hover:translate-x-0.5 transition-transform" />
                       </button>
 
                       {/* MODE 4: PROPERTY MATCH */}
@@ -934,27 +945,27 @@ export default function App() {
                           soundManager.playClick();
                           setActiveScreen('match');
                         }}
-                        className="w-full bg-blue-100 dark:bg-black hover:bg-blue-200 dark:hover:bg-zinc-950 text-blue-950 dark:text-blue-200 rounded-3xl p-4 sm:p-5 border-2 border-slate-900 dark:border-zinc-800 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#27272a] flex items-center justify-between gap-4 transition active:translate-y-0.5 text-left cursor-pointer group"
+                        className="w-full bg-sky-200/85 dark:bg-black hover:bg-sky-200 dark:hover:bg-zinc-950 text-blue-950 dark:text-blue-200 rounded-3xl p-4 sm:p-5 border-2 border-slate-900 dark:border-zinc-800 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#27272a] flex items-center justify-between gap-4 transition active:translate-y-0.5 text-left cursor-pointer group"
                       >
                         <div className="flex items-center gap-4 min-w-0 flex-1">
                           <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-white dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 shadow-sm group-hover:scale-105 transition">
-                            <Link2 className="h-6 w-6 text-blue-600 dark:text-blue-400" />
+                            <Link2 className="h-6 w-6 text-blue-700 dark:text-blue-400" />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-black text-base text-slate-900 dark:text-white leading-snug">
+                              <span className="font-black text-base text-slate-950 dark:text-white leading-snug">
                                 โหมดจับคู่ธาตุ-คุณสมบัติ
                               </span>
-                              <span className="bg-blue-200 dark:bg-blue-950 text-blue-900 dark:text-cyan-300 text-[11px] font-black px-2 py-0.5 rounded-lg border border-blue-400 dark:border-blue-700 shrink-0">
+                              <span className="bg-sky-300/90 dark:bg-blue-950 text-blue-950 dark:text-cyan-300 text-[11px] font-black px-2 py-0.5 rounded-lg border border-blue-600/60 dark:border-blue-700 shrink-0">
                                 จับคู่ไว
                               </span>
                             </div>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 font-semibold mt-1 leading-relaxed">
-                              จับคู่สัญลักษณ์ธาตุกับคุณสมบัติเด่นและการประยุกต์ใช้
+                            <p className="text-xs text-slate-800 dark:text-slate-300 font-semibold mt-1 leading-relaxed">
+                              จับคู่สัญลักษณ์ธาตุกับคุณสมบัติและการใช้งานจริง
                             </p>
                           </div>
                         </div>
-                        <ChevronRight className="h-5 w-5 text-slate-600 dark:text-slate-300 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                        <ChevronRight className="h-5 w-5 text-slate-800 dark:text-slate-300 shrink-0 group-hover:translate-x-0.5 transition-transform" />
                       </button>
 
                       {/* MODE 5: PERIODIC EXPLORER */}
@@ -964,77 +975,92 @@ export default function App() {
                           soundManager.playClick();
                           setActiveScreen('explorer');
                         }}
-                        className="w-full bg-purple-100 dark:bg-black hover:bg-purple-200 dark:hover:bg-zinc-950 text-purple-950 dark:text-purple-200 rounded-3xl p-4 sm:p-5 border-2 border-slate-900 dark:border-zinc-800 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#27272a] flex items-center justify-between gap-4 transition active:translate-y-0.5 text-left cursor-pointer group"
+                        className="w-full bg-purple-200/85 dark:bg-black hover:bg-purple-200 dark:hover:bg-zinc-950 text-purple-950 dark:text-purple-200 rounded-3xl p-4 sm:p-5 border-2 border-slate-900 dark:border-zinc-800 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#27272a] flex items-center justify-between gap-4 transition active:translate-y-0.5 text-left cursor-pointer group"
                       >
                         <div className="flex items-center gap-4 min-w-0 flex-1">
                           <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-white dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 shadow-sm group-hover:scale-105 transition">
-                            <BookOpen className="h-6 w-6 text-purple-600 dark:text-purple-400" />
+                            <BookOpen className="h-6 w-6 text-purple-700 dark:text-purple-400" />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-black text-base text-slate-900 dark:text-white leading-snug">
+                              <span className="font-black text-base text-slate-950 dark:text-white leading-snug">
                                 สารานุกรมตารางธาตุ
                               </span>
-                              <span className="bg-purple-200 dark:bg-purple-950 text-purple-900 dark:text-purple-300 text-[11px] font-black px-2 py-0.5 rounded-lg border border-purple-400 dark:border-purple-700 shrink-0">
+                              <span className="bg-purple-300/90 dark:bg-purple-950 text-purple-950 dark:text-purple-300 text-[11px] font-black px-2 py-0.5 rounded-lg border border-purple-600/60 dark:border-purple-700 shrink-0">
                                 {ELEMENTS.length} ธาตุ
                               </span>
                             </div>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 font-semibold mt-1 leading-relaxed">
-                              สืบค้นธาตุทั้งหมด พร้อมเกร็ดวิทยาศาสตร์และความรู้ครบถ้วน
+                            <p className="text-xs text-slate-800 dark:text-slate-300 font-semibold mt-1 leading-relaxed">
+                              ดูข้อมูลธาตุทั้งหมดพร้อมเกร็ดความรู้
                             </p>
                           </div>
                         </div>
-                        <ChevronRight className="h-5 w-5 text-slate-600 dark:text-slate-300 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                        <ChevronRight className="h-5 w-5 text-slate-800 dark:text-slate-300 shrink-0 group-hover:translate-x-0.5 transition-transform" />
                       </button>
 
-                      {/* CARD 6: RATING & REVIEWS */}
+                      {/* CARD 6: RATING & REVIEWS (Soft Integrated Design) */}
                       <button
                         type="button"
                         onClick={() => {
                           soundManager.playClick();
                           setShowRatingModal(true);
                         }}
-                        className="w-full bg-gradient-to-br from-amber-400 via-amber-300 to-yellow-400 dark:from-amber-600 dark:via-amber-700 dark:to-yellow-700 hover:brightness-105 text-slate-950 dark:text-white rounded-3xl p-4 sm:p-5 border-2 border-slate-900 dark:border-zinc-700 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#000000] flex items-center justify-between gap-4 transition active:translate-y-0.5 text-left cursor-pointer group"
+                        className="w-full bg-gradient-to-r from-amber-50 via-white to-orange-50 dark:from-zinc-900 dark:via-zinc-900 dark:to-amber-950/30 hover:from-amber-100/80 hover:to-orange-100/80 dark:hover:bg-zinc-900 text-slate-950 dark:text-white rounded-3xl p-4 sm:p-5 border-2 border-amber-400/90 dark:border-amber-600/50 shadow-sm hover:shadow-md flex items-center justify-between gap-4 transition active:scale-[0.99] text-left cursor-pointer group"
                       >
                         <div className="flex items-center gap-4 min-w-0 flex-1">
-                          <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl bg-slate-950 text-amber-300 border-2 border-slate-900 dark:border-zinc-700 shadow-sm group-hover:scale-105 transition">
-                            <Star className="h-6 w-6 fill-amber-400 text-amber-400" />
+                          <div className="flex h-13 w-13 shrink-0 items-center justify-center rounded-full bg-amber-400/20 dark:bg-amber-400/15 group-hover:scale-105 transition">
+                            <Star className="h-6 w-6 fill-amber-400 text-amber-500 drop-shadow-[0_2px_4px_rgba(245,158,11,0.4)]" />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-black text-base leading-snug">ให้คะแนนและรีวิวเกม</span>
-                              <span className="inline-flex items-center gap-1 bg-slate-950 text-amber-300 text-xs font-black px-2.5 py-0.5 rounded-lg border border-slate-900 shrink-0">
-                                <span>{reviewStats.averageRating.toFixed(1)}</span>
-                                <Star className="h-3 w-3 fill-amber-300 text-amber-300" />
+                              <span className="font-black text-base text-slate-950 dark:text-white leading-snug">
+                                ให้คะแนนและรีวิวเกม
                               </span>
                             </div>
-                            <p className="text-xs text-slate-900 dark:text-amber-100 font-bold mt-1 leading-relaxed">
-                              {reviewStats.totalReviews > 0
-                                ? `คะแนนเฉลี่ย ${reviewStats.averageRating.toFixed(1)} ดาว (${reviewStats.totalReviews} รีวิว)`
-                                : 'แตะเพื่อให้คะแนนดาวและเขียนรีวิวส่งกำลังใจ'}
-                            </p>
+                            <div className="flex items-center gap-2 mt-1">
+                              <div className="flex items-center gap-0.5">
+                                {[1, 2, 3, 4, 5].map((s) => (
+                                  <Star
+                                    key={s}
+                                    className={`h-3.5 w-3.5 ${
+                                      s <= Math.round(reviewStats.averageRating)
+                                        ? 'fill-amber-400 text-amber-500'
+                                        : 'fill-transparent text-slate-300 dark:text-zinc-700'
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+                              <span className="text-xs font-black text-amber-800 dark:text-amber-300 tabular-nums">
+                                {reviewStats.averageRating.toFixed(1)}
+                              </span>
+                              <span className="text-xs text-slate-700 dark:text-slate-400 font-semibold">
+                                {reviewStats.totalReviews > 0
+                                  ? `จาก ${reviewStats.totalReviews} รีวิว`
+                                  : 'แตะเพื่อให้คะแนนและเขียนรีวิว'}
+                              </span>
+                            </div>
                           </div>
                         </div>
-                        <ChevronRight className="h-5 w-5 text-slate-950/70 dark:text-white/80 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                        <ChevronRight className="h-5 w-5 text-amber-700 dark:text-amber-300 shrink-0 group-hover:translate-x-0.5 transition-transform" />
                       </button>
                     </div>
                   </section>
 
                   {/* Section: Player Achievements Showcase Card */}
-                  <section className="bg-gradient-to-br from-amber-500/10 via-amber-400/5 to-yellow-500/10 dark:from-zinc-900 dark:via-zinc-900 dark:to-zinc-950 border-2 border-slate-900 dark:border-zinc-800 rounded-3xl p-5 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#27272a] space-y-3.5 transition-colors">
+                  <section className="bg-white dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-800 rounded-3xl p-5 shadow-[4px_4px_0px_#1e293b] dark:shadow-[4px_4px_0px_#27272a] space-y-3.5 transition-colors">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <div className="h-10 w-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-black border-2 border-slate-900 shadow-xs">
                           <Trophy className="h-5 w-5 text-slate-950" />
                         </div>
                         <div>
-                          <div className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                          <div className="text-sm font-black text-slate-950 dark:text-white flex items-center gap-2">
                             <span>ความสำเร็จผู้เล่น</span>
-                            <span className="text-xs font-black px-2 py-0.5 rounded-lg bg-amber-200 dark:bg-amber-950 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
+                            <span className="text-xs font-black px-2 py-0.5 rounded-lg bg-amber-200 dark:bg-amber-950 text-amber-950 dark:text-amber-300 border border-amber-400 dark:border-amber-700">
                               {unlockedCount}/{ALL_ACHIEVEMENTS.length} เหรียญ
                             </span>
                           </div>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 font-bold">
+                          <p className="text-xs text-slate-700 dark:text-slate-400 font-bold">
                             ตอบถูก 10 ข้อติด, เล่นครบ 5 โหมด และชนะศึกดวลออนไลน์
                           </p>
                         </div>
@@ -1287,12 +1313,9 @@ export default function App() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-black text-sm text-white">แดชบอร์ดวิเคราะห์ผู้เรียน</span>
-                          <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-300 text-emerald-950">
-                            Live Sync
-                          </span>
                         </div>
                         <p className="text-[11px] text-purple-100 mt-0.5 leading-snug">
-                          กราฟสถิติพัฒนาการ 10 นาทีแรก และธาตุที่ตอบผิดบ่อย
+                          กราฟสถิติพัฒนาการและธาตุที่ตอบผิดบ่อย
                         </p>
                       </div>
                     </div>
@@ -1425,12 +1448,10 @@ export default function App() {
         isAdmin={isAdmin}
         onRegisterPassword={registerWithPassword}
         onLoginPassword={loginWithPassword}
-        onSignInGoogle={signInWithGooglePopup}
         onLoginAdmin={loginAsAdmin}
         onLogoutAdmin={logoutAdmin}
         onSetPassword={setAccountPassword}
         onCheckUsername={checkUsernameAvailability}
-        onLoginGoogle={loginWithGoogle}
         onLogout={logout}
         onUpdateProfile={updateProfile}
         onDeleteReview={handleDeleteReview}
@@ -1465,7 +1486,7 @@ export default function App() {
         onDeleteReview={handleDeleteReview}
       />
 
-      {/* Persistent & Floating BitChord Music Player */}
+      {/* Persistent & Floating Music Player */}
       <MusicPlayer
         isGameActive={activeScreen === 'quiz' || activeScreen === 'battle'}
         isOpenModal={showMusicPlayerModal}
@@ -1487,7 +1508,7 @@ export default function App() {
         }}
       />
 
-      {/* Mandatory Pre-Test (first visit) & Automatic 10-Minute Repeat Post-Test */}
+      {/* Entry Account Gate & Mandatory Pre-Test (first visit) + 10-Minute Repeat Post-Test */}
       <AssessmentModal
         isOpen={isPreTestMandatory || showPostTest}
         phase={isPreTestMandatory ? 'pre' : 'post'}
@@ -1497,6 +1518,8 @@ export default function App() {
         previousPreResult={assessmentProgress.preTestResult}
         onUpdateOptionalName={handleOptionalAssessmentName}
         onLoginPassword={loginWithPassword}
+        onRegisterPassword={registerWithPassword}
+        onCheckUsername={checkUsernameAvailability}
         onComplete={handleAssessmentComplete}
       />
 

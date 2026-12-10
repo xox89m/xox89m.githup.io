@@ -77,7 +77,7 @@ export const Navbar: React.FC<Props> = ({
             <h1 className="text-sm font-black text-slate-900 dark:text-white leading-tight truncate">
               เกมเกี่ยวกับตารางธาตุ
             </h1>
-            <div className="flex items-center gap-1 text-[10px] font-bold text-slate-500 dark:text-slate-400">
+            <div className="flex items-center gap-1 text-[10px] font-bold text-slate-700 dark:text-slate-400">
               <span className="relative flex h-1.5 w-1.5 shrink-0">
                 <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${isConnected ? 'bg-emerald-400' : 'bg-amber-400'} opacity-75`}></span>
                 <span className={`relative inline-flex rounded-full h-1.5 w-1.5 ${isConnected ? 'bg-emerald-500' : 'bg-amber-500'}`}></span>
@@ -146,27 +146,13 @@ export const Navbar: React.FC<Props> = ({
               <h1 className="text-base font-black text-slate-900 dark:text-white leading-tight whitespace-nowrap">
                 เกมเกี่ยวกับตารางธาตุ
               </h1>
-              <div className="flex items-center gap-2 mt-0.5">
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 dark:text-emerald-400">
                   <span className="relative flex h-1.5 w-1.5">
                     <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${isConnected ? 'bg-emerald-400' : 'bg-amber-400'} opacity-75`}></span>
                     <span className={`relative inline-flex rounded-full h-1.5 w-1.5 ${isConnected ? 'bg-emerald-500' : 'bg-amber-500'}`}></span>
                   </span>
                   <span>ออนไลน์ {onlineCount} คน</span>
-                </span>
-                <span className="text-slate-300 dark:text-zinc-700">|</span>
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500 dark:text-cyan-300">
-                  {theme === 'dark' ? (
-                    <>
-                      <Moon className="h-2.5 w-2.5 text-cyan-300" />
-                      <span>Cyber Lab</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sun className="h-2.5 w-2.5 text-amber-600" />
-                      <span>Day Lab</span>
-                    </>
-                  )}
                 </span>
               </div>
             </div>
@@ -280,39 +266,38 @@ export const Navbar: React.FC<Props> = ({
             {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
 
-          <div className="flex items-center shadow-[2px_2px_0px_#1e293b] dark:shadow-[2px_2px_0px_#27272a] rounded-xl border-2 border-slate-900 dark:border-zinc-700 overflow-hidden bg-white dark:bg-zinc-900">
-            <button
-              type="button"
-              onClick={() => {
-                playClick();
-                onOpenAuth('account');
-              }}
-              title={user.isGuest ? 'เข้าสู่ระบบ / จัดการโปรไฟล์' : `โปรไฟล์ผู้เล่น: ${user.name}`}
-              className="flex items-center gap-1.5 py-1.5 px-2.5 bg-slate-100 dark:bg-zinc-900 hover:bg-slate-200 dark:hover:bg-zinc-800 text-slate-800 dark:text-slate-200 text-xs font-black transition cursor-pointer"
-            >
-              <PlayerAvatar avatar={user.avatar} name={user.name} size="xs" />
-              <span className="max-w-[90px] truncate">
-                {user.isGuest ? 'เข้าสู่ระบบ' : user.name}
-              </span>
-              {isAdmin && (
-                <Shield className="h-3.5 w-3.5 text-amber-500 shrink-0" aria-label="บัญชีแอดมิน" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                playClick();
-                onOpenAuth('rating');
-              }}
-              title="ให้คะแนนและรีวิวเกม"
-              className="flex items-center gap-1 py-1.5 px-2 border-l-2 border-slate-900 dark:border-zinc-700 bg-amber-400 hover:bg-amber-500 dark:bg-amber-500 dark:hover:bg-amber-600 text-slate-950 text-xs font-black transition cursor-pointer"
-            >
-              <Star className="h-3.5 w-3.5 fill-slate-950 text-slate-950" />
-              <span>
-                {reviewStats && reviewStats.totalReviews > 0 ? reviewStats.averageRating.toFixed(1) : 'รีวิว'}
-              </span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              playClick();
+              onOpenAuth('rating');
+            }}
+            title="ให้คะแนนและรีวิวเกม"
+            className="flex items-center gap-1.5 h-9 px-3 rounded-full bg-amber-100/90 dark:bg-amber-500/15 hover:bg-amber-200 dark:hover:bg-amber-500/25 border border-amber-400/80 dark:border-amber-500/40 text-amber-950 dark:text-amber-200 text-xs font-black transition active:scale-95 cursor-pointer"
+          >
+            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+            <span className="tabular-nums">
+              {reviewStats && reviewStats.totalReviews > 0 ? reviewStats.averageRating.toFixed(1) : 'รีวิว'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              playClick();
+              onOpenAuth('account');
+            }}
+            title={user.isGuest ? 'เข้าสู่ระบบ / จัดการโปรไฟล์' : `โปรไฟล์ผู้เล่น: ${user.name}`}
+            className="flex items-center gap-1.5 h-9 px-3 rounded-xl border-2 border-slate-900 dark:border-zinc-700 shadow-[2px_2px_0px_#1e293b] dark:shadow-[2px_2px_0px_#27272a] bg-slate-100 dark:bg-zinc-900 hover:bg-slate-200 dark:hover:bg-zinc-800 text-slate-900 dark:text-slate-100 text-xs font-black transition active:translate-y-0.5 cursor-pointer"
+          >
+            <PlayerAvatar avatar={user.avatar} name={user.name} size="xs" />
+            <span className="max-w-[96px] truncate">
+              {user.isGuest ? 'เข้าสู่ระบบ' : user.name}
+            </span>
+            {isAdmin && (
+              <Shield className="h-3.5 w-3.5 text-amber-500 shrink-0" aria-label="บัญชีแอดมิน" />
+            )}
+          </button>
         </div>
       </div>
     </header>

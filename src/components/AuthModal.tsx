@@ -44,12 +44,11 @@ interface Props {
   isAdmin?: boolean;
   onRegisterPassword: (username: string, password: string, avatar?: string, email?: string) => Promise<AuthActionResult>;
   onLoginPassword: (identifier: string, password: string) => Promise<AuthActionResult>;
-  onSignInGoogle?: () => Promise<AuthActionResult>;
   onLoginAdmin?: (username: string, password: string) => Promise<AuthActionResult>;
   onLogoutAdmin?: () => void;
   onSetPassword: (newPassword: string, currentPassword?: string) => Promise<AuthActionResult>;
   onCheckUsername: (username: string) => Promise<UsernameCheckResult>;
-  onLoginGoogle: (data: { name: string; email: string; avatar?: string; id?: string }) => void;
+  onLoginGoogle?: (data: { name: string; email: string; avatar?: string; id?: string }) => void;
   onLogout?: () => void;
   onUpdateProfile: (name: string, avatar: string) => Promise<AuthActionResult>;
   onDeleteReview?: (reviewId: string) => Promise<{ ok: boolean; error?: string }>;
@@ -59,11 +58,11 @@ interface Props {
 }
 
 const RATING_LABELS: Record<number, { text: string; color: string }> = {
-  5: { text: 'สุดยอดมาก! ชอบมากที่สุด', color: 'text-amber-500' },
-  4: { text: 'สนุกมาก เล่นเพลิน แนะนำเลย', color: 'text-amber-400' },
-  3: { text: 'สนุกดี เล่นได้เรื่อยๆ', color: 'text-yellow-500' },
-  2: { text: 'พอใช้ อยากให้พัฒนาเพิ่ม', color: 'text-orange-400' },
-  1: { text: 'ควรปรับปรุงเพิ่มเติม', color: 'text-rose-400' }
+  5: { text: 'สุดยอดมาก! ชอบมากที่สุด', color: 'text-amber-600 dark:text-amber-400' },
+  4: { text: 'สนุกมาก เล่นเพลิน แนะนำเลย', color: 'text-amber-600 dark:text-amber-400' },
+  3: { text: 'สนุกดี เล่นได้เรื่อยๆ', color: 'text-yellow-700 dark:text-yellow-400' },
+  2: { text: 'พอใช้ อยากให้พัฒนาเพิ่ม', color: 'text-orange-600 dark:text-orange-400' },
+  1: { text: 'ควรปรับปรุงเพิ่มเติม', color: 'text-rose-600 dark:text-rose-400' }
 };
 
 export const AuthModal: React.FC<Props> = ({
@@ -73,7 +72,6 @@ export const AuthModal: React.FC<Props> = ({
   isAdmin = false,
   onRegisterPassword,
   onLoginPassword,
-  onSignInGoogle,
   onLoginAdmin,
   onLogoutAdmin,
   onSetPassword,
@@ -308,29 +306,11 @@ export const AuthModal: React.FC<Props> = ({
       setAuthMessage({
         type: 'success',
         text: res.isAdmin
-          ? `เข้าสู่ระบบบัญชีแอดมิน (${res.user.name}) สำเร็จ! สามารถดูวิเคราะห์ทุกคน ลบรีวิว และลบเพลงได้แล้ว`
+          ? `เข้าสู่ระบบบัญชีแอดมิน (${res.user.name}) สำเร็จ!`
           : `ยินดีต้อนรับกลับ, ${res.user.name}! กู้คืนคะแนน ${res.user.totalPoints.toLocaleString()} แต้มเรียบร้อยแล้ว`
       });
     } else {
       setAuthMessage({ type: 'error', text: res.error || 'อีเมล/ชื่อผู้ใช้ หรือรหัสผ่านไม่ถูกต้อง' });
-    }
-  };
-
-  const handleGoogleSignIn = async () => {
-    if (!onSignInGoogle) return;
-    soundManager.playClick();
-    setAuthMessage(null);
-    setIsSubmitting(true);
-    const res = await onSignInGoogle();
-    setIsSubmitting(false);
-    if (res.ok && res.user) {
-      soundManager.playVictory();
-      setAuthMessage({
-        type: 'success',
-        text: `เข้าสู่ระบบด้วยอีเมล Google (${res.user.email || res.user.name}) เรียบร้อยแล้ว!`
-      });
-    } else if (res.error) {
-      setAuthMessage({ type: 'error', text: res.error });
     }
   };
 
@@ -644,23 +624,23 @@ export const AuthModal: React.FC<Props> = ({
               </div>
 
               {/* INTEGRATED RATING & REVIEW CALLOUT IN LOGIN TAB */}
-              <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-50 to-yellow-50 dark:from-amber-950/30 dark:to-yellow-950/20 border-2 border-amber-300 dark:border-amber-700/60 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
-                <div className="flex items-center gap-2.5 text-center sm:text-left">
-                  <div className="h-9 w-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 border border-slate-900 shadow-xs">
-                    <Star className="h-5 w-5 fill-slate-950 text-slate-950" />
+              <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-50 via-orange-50/60 to-amber-50 dark:from-amber-950/30 dark:via-zinc-900 dark:to-amber-950/20 border border-amber-300/90 dark:border-amber-700/50 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="flex items-center gap-3 text-center sm:text-left">
+                  <div className="h-10 w-10 rounded-full bg-amber-400/20 dark:bg-amber-400/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                    <Star className="h-5 w-5 fill-amber-400 text-amber-500" />
                   </div>
                   <div>
-                    <div className="flex items-center gap-1.5 justify-center sm:justify-start">
+                    <div className="flex items-center gap-2 justify-center sm:justify-start">
                       <span className="text-xs font-black text-slate-900 dark:text-white">
-                        ให้คะแนนความพึงพอใจเกมเคมี
+                        ให้คะแนนความสนุกของเกม
                       </span>
-                      <span className="inline-flex items-center gap-0.5 text-[10px] font-black px-1.5 py-0.2 rounded-full bg-slate-900 text-amber-300">
+                      <span className="inline-flex items-center gap-0.5 text-xs font-black text-amber-700 dark:text-amber-300 tabular-nums">
+                        <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
                         <span>{stats.averageRating.toFixed(1)}</span>
-                        <Star className="h-2.5 w-2.5 fill-amber-300 text-amber-300" />
                       </span>
                     </div>
-                    <p className="text-[10px] font-medium text-slate-600 dark:text-slate-300 mt-0.5">
-                      {stats.totalReviews > 0 ? `จาก ${stats.totalReviews} รีวิวผู้เล่น · แตะเพื่อให้ดาว` : 'ยังไม่มีใครรีวิว ร่วมเป็นคนแรกเลย!'}
+                    <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 mt-0.5">
+                      {stats.totalReviews > 0 ? `จาก ${stats.totalReviews} รีวิว · แตะดาวเพื่อให้คะแนน` : 'ร่วมให้คะแนนและรีวิวเป็นคนแรก'}
                     </p>
                   </div>
                 </div>
@@ -677,17 +657,18 @@ export const AuthModal: React.FC<Props> = ({
                         setReviewSubTab('write');
                       }}
                       title={`ให้คะแนน ${starVal} ดาว`}
-                      className="p-1 hover:scale-125 transition-transform cursor-pointer"
+                      className="p-1 rounded-full hover:bg-amber-200/60 dark:hover:bg-amber-900/40 hover:scale-115 transition cursor-pointer"
                     >
-                      <Star className="h-5 w-5 fill-amber-400 text-amber-500 drop-shadow-xs" />
+                      <Star className="h-5 w-5 fill-amber-400 text-amber-500" />
                     </button>
                   ))}
                   <button
+                    type="button"
                     onClick={() => {
                       soundManager.playClick();
                       setModalTab('rating');
                     }}
-                    className="ml-1 text-[11px] font-black px-2 py-1 rounded-lg bg-amber-400 text-slate-950 hover:bg-amber-500 transition cursor-pointer"
+                    className="ml-1.5 text-[11px] font-black px-3 py-1.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white transition cursor-pointer shadow-xs"
                   >
                     รีวิว
                   </button>
@@ -696,31 +677,19 @@ export const AuthModal: React.FC<Props> = ({
 
               {/* Username & Password Account Section */}
               {!user.hasPassword ? (
-                <div className="rounded-2xl border-2 border-blue-600 dark:border-cyan-500 bg-blue-50/90 dark:bg-zinc-900 p-4 space-y-3">
+                <div className="rounded-2xl border-2 border-blue-600 dark:border-cyan-500 bg-blue-50 dark:bg-zinc-900 p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-blue-950 dark:text-white">
                       <Mail className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
                       <span>ล็อคอินด้วยอีเมล / ชื่อผู้ใช้</span>
                     </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-100 dark:bg-zinc-800 text-blue-800 dark:text-cyan-300">
-                      ซิงก์ข้ามเครื่อง
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-200/80 dark:bg-zinc-800 text-blue-900 dark:text-cyan-300">
+                      เก็บข้อมูลถาวร
                     </span>
                   </div>
 
-                  {onSignInGoogle && (
-                    <button
-                      type="button"
-                      disabled={isSubmitting}
-                      onClick={handleGoogleSignIn}
-                      className="w-full py-2 px-3 bg-white dark:bg-zinc-950 hover:bg-slate-50 dark:hover:bg-zinc-800 disabled:opacity-50 text-slate-900 dark:text-white font-black rounded-xl border-2 border-slate-900 dark:border-zinc-700 shadow-xs transition text-xs flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Mail className="h-4 w-4 text-rose-500 shrink-0" />
-                      <span>เข้าสู่ระบบด้วยอีเมล Google</span>
-                    </button>
-                  )}
-
                   {/* Sub-tabs: Register / Set Password vs Login Existing Account */}
-                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white dark:bg-zinc-950 p-1 border border-blue-200 dark:border-zinc-800">
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white dark:bg-zinc-950 p-1 border border-blue-300 dark:border-zinc-800">
                     <button
                       type="button"
                       onClick={() => {
@@ -1242,16 +1211,17 @@ export const AuthModal: React.FC<Props> = ({
             /* TAB 3: FULL RATING & REVIEW SYSTEM */
             <div className="space-y-4">
               {/* Review Sub-Tabs: Write Review vs Player Reviews */}
-              <div className="flex border border-slate-200 dark:border-zinc-800 rounded-xl bg-slate-50 dark:bg-zinc-900 p-1 gap-1 text-xs font-bold">
+              <div className="flex border border-slate-300 dark:border-zinc-800 rounded-2xl bg-slate-100 dark:bg-zinc-900 p-1 gap-1 text-xs font-bold">
                 <button
+                  type="button"
                   onClick={() => {
                     soundManager.playClick();
                     setReviewSubTab('write');
                   }}
-                  className={`flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  className={`flex-1 py-2 rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer ${
                     reviewSubTab === 'write'
-                      ? 'bg-amber-400 text-slate-950 font-black shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-amber-500 text-white font-black shadow-xs'
+                      : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white'
                   }`}
                 >
                   <Sparkles className="h-3.5 w-3.5" />
@@ -1259,14 +1229,15 @@ export const AuthModal: React.FC<Props> = ({
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => {
                     soundManager.playClick();
                     setReviewSubTab('list');
                   }}
-                  className={`flex-1 py-1.5 rounded-lg flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  className={`flex-1 py-2 rounded-xl flex items-center justify-center gap-1.5 transition cursor-pointer ${
                     reviewSubTab === 'list'
-                      ? 'bg-amber-400 text-slate-950 font-black shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-amber-500 text-white font-black shadow-xs'
+                      : 'text-slate-700 dark:text-slate-400 hover:text-slate-950 dark:hover:text-white'
                   }`}
                 >
                   <MessageSquare className="h-3.5 w-3.5" />
@@ -1278,23 +1249,23 @@ export const AuthModal: React.FC<Props> = ({
                 /* Write Review View */
                 <div>
                   {reviewSubmitSuccess ? (
-                    <div className="p-6 text-center bg-emerald-50 dark:bg-emerald-950/40 border-2 border-emerald-500 rounded-2xl space-y-3">
+                    <div className="p-6 text-center bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-400 rounded-3xl space-y-3">
                       <div className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500 text-white shadow-md">
                         <CheckCircle2 className="h-8 w-8" />
                       </div>
                       <h3 className="text-base font-black text-emerald-900 dark:text-emerald-300">
-                        ส่งคะแนนและรีวิวสำเร็จแล้ว!
+                        ส่งคะแนนและรีวิวเรียบร้อยแล้ว!
                       </h3>
-                      <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
-                        ขอบคุณสำหรับคะแนน {rating} ดาว และความคิดเห็นที่มีค่า ระบบบันทึกข้อมูลเรียบร้อยแล้ว
+                      <p className="text-xs text-emerald-800 dark:text-emerald-400 font-semibold">
+                        ขอบคุณสำหรับคะแนน {rating} ดาวและความคิดเห็นของคุณ
                       </p>
                     </div>
                   ) : (
                     <form onSubmit={handleSubmitReview} className="space-y-4">
                       {/* Star Rating Interactive Selector */}
-                      <div className="p-4 bg-amber-50/80 dark:bg-amber-950/20 border-2 border-amber-300/80 dark:border-amber-800/60 rounded-2xl text-center space-y-2">
-                        <label className="block text-xs font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                          แตะเพื่อเลือกจำนวนดาวที่คุณต้องการให้
+                      <div className="p-5 bg-gradient-to-b from-amber-50/90 to-orange-50/40 dark:from-amber-950/25 dark:to-zinc-900/60 border border-amber-300/80 dark:border-amber-800/50 rounded-3xl text-center space-y-2.5">
+                        <label className="block text-xs font-black text-slate-800 dark:text-slate-200">
+                          แตะเพื่อเลือกจำนวนดาว
                         </label>
 
                         <div className="flex items-center justify-center gap-2 sm:gap-3 py-1">
@@ -1310,33 +1281,25 @@ export const AuthModal: React.FC<Props> = ({
                                 }}
                                 onMouseEnter={() => setHoverRating(starNum)}
                                 onMouseLeave={() => setHoverRating(null)}
-                                className="group relative p-1 transition-transform transform active:scale-90 hover:scale-125 focus:outline-hidden cursor-pointer"
+                                className="group relative p-1.5 rounded-full hover:bg-amber-200/60 dark:hover:bg-amber-900/30 transition-all active:scale-90 hover:scale-115 focus:outline-hidden cursor-pointer"
                                 title={`${starNum} ดาว`}
                               >
                                 <Star
                                   className={`h-8 w-8 sm:h-9 sm:w-9 transition-colors duration-200 ${
                                     isFilled
-                                      ? 'fill-amber-400 text-amber-500 filter drop-shadow-[0_2px_4px_rgba(251,191,36,0.6)]'
+                                      ? 'fill-amber-400 text-amber-500 drop-shadow-[0_2px_6px_rgba(245,158,11,0.45)]'
                                       : 'fill-transparent text-slate-300 dark:text-zinc-600 hover:text-amber-300'
                                   }`}
                                 />
-                                <span className="absolute -bottom-4 left-1/2 -translate-x-1/2 text-[9px] font-black text-slate-400 dark:text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  {starNum}
-                                </span>
                               </button>
                             );
                           })}
                         </div>
 
-                        <div className="pt-2">
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-white dark:bg-zinc-900 border border-amber-300 dark:border-amber-700 text-slate-800 dark:text-slate-200 shadow-2xs">
-                            <span className="inline-flex items-center gap-0.5">
-                              {Array.from({ length: effectiveRating }).map((_, idx) => (
-                                <Star key={idx} className="h-3 w-3 fill-amber-400 text-amber-500" />
-                              ))}
-                            </span>
+                        <div>
+                          <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-black bg-white/95 dark:bg-zinc-900 border border-amber-300/80 dark:border-amber-700/70 text-slate-800 dark:text-slate-200 shadow-2xs">
                             <span className={RATING_LABELS[effectiveRating]?.color}>
-                              {RATING_LABELS[effectiveRating]?.text}
+                              {effectiveRating} ดาว · {RATING_LABELS[effectiveRating]?.text}
                             </span>
                           </span>
                         </div>
@@ -1345,19 +1308,19 @@ export const AuthModal: React.FC<Props> = ({
                       {/* Reviewer Name */}
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between">
-                          <label className="text-xs font-black text-slate-700 dark:text-slate-300">
+                          <label className="text-xs font-black text-slate-800 dark:text-slate-300">
                             ชื่อผู้รีวิว:
                           </label>
-                          <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
-                            {user.isGuest ? 'บุคคลทั่วไป (ไม่ต้องล็อกอินก็รีวิวได้)' : 'บัญชีสมาชิก'}
+                          <span className="text-[10px] font-bold text-slate-600 dark:text-slate-400">
+                            {user.isGuest ? 'ผู้เล่นทั่วไป' : 'บัญชีสมาชิก'}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2.5">
                           <PlayerAvatar
                             avatar={user.avatar || selectedAvatar || 'star'}
                             name={reviewerName}
                             size="md"
-                            className="border-2 border-slate-900 dark:border-zinc-700 shadow-xs"
+                            className="border border-slate-300 dark:border-zinc-700 rounded-full"
                           />
                           <input
                             type="text"
@@ -1365,7 +1328,7 @@ export const AuthModal: React.FC<Props> = ({
                             value={reviewerName}
                             onChange={(e) => setReviewerName(e.target.value)}
                             placeholder="กรอกชื่อผู้เล่นของคุณ..."
-                            className="flex-1 px-3.5 py-2 text-xs font-bold rounded-xl border-2 border-slate-900 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-white focus:outline-hidden focus:border-amber-500 dark:focus:border-amber-400 shadow-[2px_2px_0px_#1e293b] dark:shadow-[2px_2px_0px_#000000]"
+                            className="flex-1 px-3.5 py-2.5 text-xs font-bold rounded-2xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-white focus:outline-hidden focus:border-amber-500 dark:focus:border-amber-400"
                           />
                         </div>
                       </div>
@@ -1373,10 +1336,10 @@ export const AuthModal: React.FC<Props> = ({
                       {/* Comment / Feedback */}
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between">
-                          <label className="text-xs font-black text-slate-700 dark:text-slate-300">
-                            ข้อเสนอแนะหรือความคิดเห็น (ไม่บังคับ):
+                          <label className="text-xs font-black text-slate-800 dark:text-slate-300">
+                            ความคิดเห็นเพิ่มเติม (ไม่บังคับ):
                           </label>
-                          <span className="text-[10px] text-slate-400 tabular-nums">
+                          <span className="text-[10px] text-slate-600 dark:text-slate-400 tabular-nums">
                             {comment.length} / 500
                           </span>
                         </div>
@@ -1385,8 +1348,8 @@ export const AuthModal: React.FC<Props> = ({
                           maxLength={500}
                           value={comment}
                           onChange={(e) => setComment(e.target.value)}
-                          placeholder="ชอบตรงไหน หรืออยากให้เพิ่มฟีเจอร์ใด แนะนำได้เต็มที่เลยครับ..."
-                          className="w-full p-3 text-xs font-medium rounded-xl border-2 border-slate-900 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-hidden focus:border-amber-500 dark:focus:border-amber-400 shadow-[2px_2px_0px_#1e293b] dark:shadow-[2px_2px_0px_#000000] resize-none"
+                          placeholder="บอกความรู้สึกหรือข้อเสนอแนะเพิ่มเติมได้เลย..."
+                          className="w-full p-3 text-xs font-medium rounded-2xl border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-zinc-500 focus:outline-hidden focus:border-amber-500 dark:focus:border-amber-400 resize-none"
                         />
                       </div>
 
@@ -1394,17 +1357,17 @@ export const AuthModal: React.FC<Props> = ({
                       <button
                         type="submit"
                         disabled={isSubmittingReview}
-                        className="w-full py-3 px-4 rounded-xl border-2 border-slate-900 dark:border-zinc-700 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-slate-950 font-black text-xs sm:text-sm shadow-[3px_3px_0px_#1e293b] dark:shadow-[3px_3px_0px_#000000] transition active:translate-y-0.5 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                        className="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-black text-xs sm:text-sm shadow-md transition active:scale-[0.98] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                       >
                         {isSubmittingReview ? (
                           <>
-                            <div className="h-4 w-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
-                            <span>กำลังบันทึกลง Firestore...</span>
+                            <div className="h-4 w-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                            <span>กำลังส่งรีวิว...</span>
                           </>
                         ) : (
                           <>
                             <Send className="h-4 w-4" />
-                            <span>ส่งรีวิวและคะแนน ({rating} ดาว)</span>
+                            <span>ส่งรีวิว ({rating} ดาว)</span>
                           </>
                         )}
                       </button>
@@ -1415,13 +1378,13 @@ export const AuthModal: React.FC<Props> = ({
                 /* Community Reviews List & Rating Stats */
                 <div className="space-y-4">
                   {/* Rating Stats Box */}
-                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-amber-50 to-orange-50 dark:from-zinc-900 dark:to-zinc-900/90 border-2 border-amber-300 dark:border-zinc-700 flex flex-col sm:flex-row items-center gap-3 shadow-xs">
+                  <div className="p-4 rounded-3xl bg-gradient-to-br from-amber-50 to-orange-50/70 dark:from-zinc-900 dark:to-zinc-900/90 border border-amber-300/80 dark:border-zinc-700 flex flex-col sm:flex-row items-center gap-4">
                     <div className="text-center sm:text-left sm:pr-4 sm:border-r border-amber-200 dark:border-zinc-800 shrink-0">
-                      <div className="text-3xl font-black text-slate-950 dark:text-white tabular-nums flex items-center justify-center sm:justify-start gap-1">
+                      <div className="text-3xl font-black text-slate-950 dark:text-white tabular-nums flex items-center justify-center sm:justify-start gap-1.5">
                         <span>{stats.averageRating.toFixed(1)}</span>
-                        <Star className="h-6 w-6 fill-amber-400 text-amber-500 inline -mt-1" />
+                        <Star className="h-6 w-6 fill-amber-400 text-amber-500 inline -mt-0.5" />
                       </div>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400 font-bold mt-0.5">
+                      <p className="text-[11px] text-slate-700 dark:text-slate-400 font-bold mt-0.5">
                         คะแนนเฉลี่ย ({stats.totalReviews} รีวิว)
                       </p>
                     </div>
@@ -1621,13 +1584,13 @@ export const AuthModal: React.FC<Props> = ({
         </div>
 
         {/* Footer */}
-        <div className="border-t border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-black px-5 py-3 text-center shrink-0 flex items-center justify-between">
-          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-            {modalTab === 'account' 
-              ? 'บัญชีและเหรียญรางวัลซิงก์เรียลไทม์' 
-              : modalTab === 'achievements' 
+        <div className="border-t border-slate-300 dark:border-zinc-800 bg-slate-100 dark:bg-black px-5 py-3 text-center shrink-0 flex items-center justify-between">
+          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-400">
+            {modalTab === 'account'
+              ? 'บัญชีผู้เล่นและคะแนนสะสม'
+              : modalTab === 'achievements'
               ? `ปลดล็อกแล้ว ${(user.unlockedAchievements || []).length} จาก ${ALL_ACHIEVEMENTS.length} รายการ`
-              : 'คะแนน & รีวิวซิงก์เรียลไทม์กับ Firestore'}
+              : `คะแนนเฉลี่ย ${stats.averageRating.toFixed(1)} จาก ${stats.totalReviews} รีวิว`}
           </span>
           <button
             type="button"

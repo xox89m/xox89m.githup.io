@@ -266,8 +266,8 @@ export const MobileMenuModal: React.FC<MobileMenuModalProps> = ({
             <PlayerAvatar avatar={user.avatar} name={user.name} size="sm" />
             <div className="min-w-0">
               <div className="text-sm font-black truncate">{user.name}</div>
-              <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                Lv.{user.level} · {user.totalPoints.toLocaleString()} แต้ม · {user.isGuest ? 'แตะเข้าสู่ระบบ Google' : 'บัญชีผู้เล่น'}
+              <div className="text-[11px] font-bold text-slate-700 dark:text-slate-400">
+                Lv.{user.level} · {user.totalPoints.toLocaleString()} แต้ม · {user.isGuest ? 'แตะเพื่อเข้าสู่ระบบ' : 'บัญชีผู้เล่น'}
               </div>
             </div>
           </div>
@@ -395,14 +395,14 @@ export const MobileMenuModal: React.FC<MobileMenuModalProps> = ({
           <button
             type="button"
             onClick={() => runAction(onOpenRating)}
-            className="flex items-center gap-2.5 min-h-[54px] p-2.5 rounded-2xl bg-yellow-50 dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 text-left cursor-pointer"
+            className="flex items-center gap-2.5 min-h-[54px] p-2.5 rounded-2xl bg-amber-50 dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 text-left cursor-pointer"
           >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-400 text-slate-950">
-              <Star className="h-4 w-4 fill-slate-950" />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-400/25 dark:bg-amber-500/20 text-amber-600 dark:text-amber-300">
+              <Star className="h-4.5 w-4.5 fill-amber-400 text-amber-500" />
             </div>
             <div className="min-w-0">
               <div className="text-xs font-black truncate">ให้คะแนนรีวิว</div>
-              <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 truncate">
+              <div className="text-[10px] font-bold text-slate-700 dark:text-slate-400 truncate">
                 เฉลี่ย {reviewStats.averageRating.toFixed(1)} ดาว
               </div>
             </div>

@@ -109,7 +109,7 @@ export const LeaderboardModal: React.FC<Props> = ({
                 <UserCheck className="h-3.5 w-3.5 text-amber-700 dark:text-amber-400" />
                 <span>คุณ: {currentUser.name}</span>
                 {currentUser.email && (
-                  <span title="บัญชี Google ยืนยันแล้ว" className="inline-flex">
+                  <span title="บัญชีที่ยืนยันแล้ว" className="inline-flex">
                     <ShieldCheck className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                   </span>
                 )}
@@ -355,7 +355,7 @@ export const LeaderboardModal: React.FC<Props> = ({
                             </span>
                           )}
                           {onlineUser.email && (
-                            <span title="Google Verified" className="inline-flex">
+                            <span title="บัญชีที่ยืนยันแล้ว" className="inline-flex">
                               <ShieldCheck className="h-3 w-3 text-blue-600 dark:text-cyan-400" />
                             </span>
                           )}

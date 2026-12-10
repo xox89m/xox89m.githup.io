@@ -209,19 +209,16 @@ export function isAdFreeTrack(track: PlaylistItem): boolean {
 
 export function getTrackSourceLabel(track: PlaylistItem): string {
   if (track.type === 'audio') {
-    if (track.category === 'audius' || track.src.includes('audius.co') || track.id.startsWith('audius_')) {
-      return 'Audius · ไม่มีโฆษณา';
-    }
     if (track.id.startsWith('converted_')) {
-      return 'แปลงจากคลิป · ไม่มีโฆษณา';
+      return 'จากคลิปวิดีโอ';
     }
     if (track.isLocalFile) {
-      return 'ไฟล์ในเครื่อง · ไม่มีโฆษณา';
+      return 'ไฟล์ในเครื่อง';
     }
-    return 'สตรีมเสียงตรง · ไม่มีโฆษณา';
+    return 'ไม่มีโฆษณา';
   }
   if (track.type === 'youtube') {
-    return 'YouTube Audio';
+    return 'เพลงออนไลน์';
   }
   return 'เสียงในระบบ';
 }

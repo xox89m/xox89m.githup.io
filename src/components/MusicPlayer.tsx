@@ -11,7 +11,6 @@ import {
   X,
   Plus,
   Trash2,
-  Youtube,
   Disc3,
   CheckCircle2,
   ChevronDown,
@@ -756,13 +755,13 @@ export const MusicPlayer: React.FC<Props> = ({
     setAudioPlaybackError(null);
     if (queueOnly) {
       addToUpNext(added.id);
-      showToast('success', `เพิ่ม "${added.title}" (ไม่มีโฆษณา) เข้าคิวถัดไปแล้ว`);
+      showToast('success', `เพิ่ม "${added.title}" เข้าคิวถัดไปแล้ว`);
     } else {
-      showToast('success', `กำลังเล่น "${added.title}" (Audius ไม่มีโฆษณา)`);
+      showToast('success', `กำลังเล่น "${added.title}"`);
     }
   };
 
-  // Add custom track via ANY URL (YouTube, Audius, or Direct Audio Stream)
+  // Add custom track via link
   const handleAddTrack = async (e: React.FormEvent) => {
     e.preventDefault();
     setAddError(null);
@@ -770,7 +769,7 @@ export const MusicPlayer: React.FC<Props> = ({
 
     const trimmedUrl = inputUrl.trim();
     if (!trimmedUrl) {
-      setAddError('กรุณาวางลิงก์เพลง (YouTube, Audius หรือลิงก์ไฟล์เสียง https://)');
+      setAddError('กรุณาวางลิงก์เพลงที่ต้องการเพิ่ม');
       return;
     }
 
@@ -788,8 +787,8 @@ export const MusicPlayer: React.FC<Props> = ({
 
       const added = addCustomTrack(
         {
-          title: resolvedTitle || `YouTube Track (${ytId})`,
-          artist: resolvedArtist || 'YouTube Audio',
+          title: resolvedTitle || `เพลงออนไลน์ (${ytId})`,
+          artist: resolvedArtist || 'เพลงออนไลน์',
           type: 'youtube',
           src: ytId,
           duration: 240,
@@ -810,7 +809,7 @@ export const MusicPlayer: React.FC<Props> = ({
       const resolved = await resolveAudiusUrl(trimmedUrl);
       setIsFetchingMeta(false);
       if (!resolved) {
-        setAddError('ไม่สามารถดึงข้อมูลเพลงจากลิงก์ Audius นี้ได้ กรุณาตรวจสอบลิงก์เพลง');
+        setAddError('ไม่สามารถดึงข้อมูลเพลงจากลิงก์นี้ได้ กรุณาตรวจสอบลิงก์อีกครั้ง');
         return;
       }
       const added = addCustomTrack(
@@ -829,7 +828,7 @@ export const MusicPlayer: React.FC<Props> = ({
       setInputUrl('');
       setInputTitle('');
       setInputArtist('');
-      setAddSuccess(`เพิ่มเพลงไม่มีโฆษณา "${added.title}" จาก Audius แล้ว`);
+      setAddSuccess(`เพิ่มและเริ่มเล่น "${added.title}" แล้ว`);
       setTimeout(() => setAddSuccess(null), 3500);
       return;
     }
@@ -845,8 +844,8 @@ export const MusicPlayer: React.FC<Props> = ({
       })();
       const added = addCustomTrack(
         {
-          title: inputTitle.trim() || guessedName || 'สตรีมเพลงออนไลน์',
-          artist: inputArtist.trim() || 'สตรีมเสียงตรง',
+          title: inputTitle.trim() || guessedName || 'เพลงออนไลน์',
+          artist: inputArtist.trim() || 'เพลงออนไลน์',
           type: 'audio',
           src: trimmedUrl,
           duration: 240,
@@ -857,12 +856,12 @@ export const MusicPlayer: React.FC<Props> = ({
       setInputUrl('');
       setInputTitle('');
       setInputArtist('');
-      setAddSuccess(`เพิ่มและเริ่มเล่น "${added.title}" (ไม่มีโฆษณา) แล้ว`);
+      setAddSuccess(`เพิ่มและเริ่มเล่น "${added.title}" แล้ว`);
       setTimeout(() => setAddSuccess(null), 3500);
       return;
     }
 
-    setAddError('ไม่พบรหัสวิดีโอ YouTube, ลิงก์ Audius หรือลิงก์ไฟล์เสียง https:// ที่ถูกต้อง');
+    setAddError('ลิงก์เพลงไม่ถูกต้อง กรุณาวางลิงก์ https:// ที่ใช้งานได้');
   };
 
   const handleQuickAddYoutubeFromSearch = async (ytId: string) => {
@@ -872,8 +871,8 @@ export const MusicPlayer: React.FC<Props> = ({
     setIsFetchingMeta(false);
     const added = addCustomTrack(
       {
-        title: meta?.title || `YouTube Track (${ytId})`,
-        artist: meta?.artist || 'YouTube Audio',
+        title: meta?.title || `เพลงออนไลน์ (${ytId})`,
+        artist: meta?.artist || 'เพลงออนไลน์',
         type: 'youtube',
         src: ytId,
         duration: 240,
@@ -892,7 +891,7 @@ export const MusicPlayer: React.FC<Props> = ({
     const resolved = await resolveAudiusUrl(url);
     setIsFetchingMeta(false);
     if (!resolved) {
-      showToast('error', 'ไม่สามารถดึงเพลงจากลิงก์ Audius นี้ได้');
+      showToast('error', 'ไม่สามารถดึงเพลงจากลิงก์นี้ได้');
       return;
     }
     handlePlayAudiusTrack(resolved, false);
@@ -1140,7 +1139,7 @@ export const MusicPlayer: React.FC<Props> = ({
                   onRequestOpenModal?.();
                 }}
                 className="flex items-center gap-2 cursor-pointer text-left"
-                title="เปิดเครื่องเล่นเพลง BitChord"
+                title="เปิดเครื่องเล่นเพลง"
               >
                 <TrackArtwork
                   track={currentTrack}
@@ -1401,7 +1400,7 @@ export const MusicPlayer: React.FC<Props> = ({
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <h3 className="font-black text-sm sm:text-base text-white tracking-tight truncate">
-                      BitChord Music
+                      เครื่องเล่นเพลง
                     </h3>
                     {isAdmin && (
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-300">
@@ -1411,7 +1410,7 @@ export const MusicPlayer: React.FC<Props> = ({
                     )}
                   </div>
                   <p className="text-[11px] text-zinc-400 truncate">
-                    {playlist.length} เพลงในเพลย์ลิสต์ · คิวถัดไป {upNextTracks.length} เพลง
+                    {playlist.length} เพลง · คิวถัดไป {upNextTracks.length}
                   </p>
                 </div>
               </div>
@@ -1536,7 +1535,7 @@ export const MusicPlayer: React.FC<Props> = ({
                           jumpToBestPart();
                           showToast('success', 'ข้ามไปยังท่อนฮุกของเพลงแล้ว');
                         }}
-                        title="ข้ามไปยังท่อนฮุกทันที (BitChord Best Part)"
+                        title="ข้ามไปยังท่อนฮุก"
                         className="absolute bottom-3 right-3 px-3 py-1.5 rounded-xl bg-black/75 hover:bg-black/90 backdrop-blur-md border border-white/20 text-white text-[11px] font-bold flex items-center gap-1.5 shadow-lg cursor-pointer transition active:scale-95"
                       >
                         <Sparkles className="h-3.5 w-3.5 text-amber-300" />
@@ -1545,7 +1544,7 @@ export const MusicPlayer: React.FC<Props> = ({
                     )}
                   </div>
 
-                  {/* Track Title, Artist & Clean Unboxed Quality Metadata */}
+                  {/* Track Title & Artist */}
                   <div className="w-full max-w-md space-y-1 px-2">
                     <h4 className="font-black text-lg sm:text-xl text-white leading-snug line-clamp-2">
                       {currentTrack.title}
@@ -1556,10 +1555,6 @@ export const MusicPlayer: React.FC<Props> = ({
                     <div className="flex items-center justify-center gap-2 text-[11px] text-zinc-400 pt-0.5">
                       <span className={isAdFreeTrack(currentTrack) ? 'text-emerald-300 font-semibold' : ''}>
                         {getTrackSourceLabel(currentTrack)}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {crossfadeSec > 0 ? `Crossfade ${crossfadeSec}s` : 'Gapless'}
                       </span>
                     </div>
                   </div>
@@ -1725,7 +1720,7 @@ export const MusicPlayer: React.FC<Props> = ({
                       >
                         <SlidersHorizontal className="h-3.5 w-3.5 text-rose-400" />
                         <span>
-                          Crossfade: {crossfadeSec === 0 ? 'ปิด' : `${crossfadeSec} วินาที`}
+                          เปลี่ยนเพลงนุ่มนวล: {crossfadeSec === 0 ? 'ปิด' : `${crossfadeSec} วิ`}
                         </span>
                       </button>
 
@@ -1756,7 +1751,7 @@ export const MusicPlayer: React.FC<Props> = ({
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="ค้นหาเพลงฟรีไม่มีโฆษณา, ชื่อศิลปิน หรือวางลิงก์เพลง..."
+                        placeholder="ค้นหาชื่อเพลง ศิลปิน หรือวางลิงก์..."
                         className="w-full min-h-[44px] pl-10 pr-10 rounded-2xl bg-white/10 border border-white/15 text-sm text-white placeholder:text-zinc-400 focus:border-rose-400 focus:bg-white/12 focus:outline-hidden"
                       />
                       {searchQuery && (
@@ -1798,17 +1793,17 @@ export const MusicPlayer: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  {/* Smart URL Auto-Detection: YouTube, Audius, or Direct Audio Stream */}
+                  {/* Smart URL Auto-Detection */}
                   {detectedSearchYtId && (
                     <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/35 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <Youtube className="h-5 w-5 text-rose-400 shrink-0" />
+                        <Link2 className="h-5 w-5 text-rose-400 shrink-0" />
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-white truncate">
-                            พบลิงก์เพลง YouTube ({detectedSearchYtId})
+                            พบลิงก์เพลงพร้อมเล่น
                           </div>
                           <div className="text-[11px] text-zinc-300">
-                            กดเพิ่มเพื่อดึงชื่อเพลงและเล่นทันที
+                            กดเพิ่มเพื่อเล่นทันที
                           </div>
                         </div>
                       </div>
@@ -1834,10 +1829,10 @@ export const MusicPlayer: React.FC<Props> = ({
                         <Radio className="h-5 w-5 text-emerald-400 shrink-0" />
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-white truncate">
-                            พบลิงก์เพลง Audius (ไม่มีโฆษณา)
+                            พบลิงก์เพลงพร้อมเล่น
                           </div>
                           <div className="text-[11px] text-zinc-300">
-                            กดเพื่อดึงสตรีมเสียงตรงและเล่นเต็มเพลง
+                            ไม่มีโฆษณา
                           </div>
                         </div>
                       </div>
@@ -1863,7 +1858,7 @@ export const MusicPlayer: React.FC<Props> = ({
                         <Link2 className="h-5 w-5 text-sky-400 shrink-0" />
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-white truncate">
-                            พบลิงก์ไฟล์เสียงออนไลน์ (ไม่มีโฆษณา)
+                            พบลิงก์ไฟล์เสียงพร้อมเล่น
                           </div>
                           <div className="text-[11px] text-zinc-300 truncate">
                             {detectedSearchDirectUrl}
@@ -1947,7 +1942,7 @@ export const MusicPlayer: React.FC<Props> = ({
                           ไม่พบเพลงที่ตรงกับ "{searchQuery}" ในเพลย์ลิสต์ปัจจุบัน
                         </p>
                         <p className="text-[11px] text-zinc-400">
-                          ลองดูเพลงแนะนำด้านล่าง หรือวางลิงก์ YouTube เพื่อเพิ่มเพลงใหม่ได้ทันที
+                          ลองดูเพลงแนะนำด้านล่าง หรือวางลิงก์เพลงเพื่อเพิ่มได้เลย
                         </p>
                       </div>
                     ) : (
@@ -2097,8 +2092,8 @@ export const MusicPlayer: React.FC<Props> = ({
                         <Radio className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                         <span className="text-xs font-bold text-white truncate">
                           {normalizedQuery
-                            ? `ค้นหาเพลงไม่มีโฆษณาบน Audius`
-                            : 'ฟังฟรีเต็มเพลง ไม่มีโฆษณา (Audius)'}
+                            ? 'ผลการค้นหาเพลงออนไลน์'
+                            : 'เพลงแนะนำ · ไม่มีโฆษณา'}
                         </span>
                       </div>
                       {isLoadingAudius && (
@@ -2137,7 +2132,7 @@ export const MusicPlayer: React.FC<Props> = ({
                         return (
                           <div className="py-5 text-center text-xs text-zinc-400 flex items-center justify-center gap-2">
                             <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
-                            <span>กำลังโหลดเพลงไม่มีโฆษณาจาก Audius...</span>
+                            <span>กำลังโหลดเพลง...</span>
                           </div>
                         );
                       }
@@ -2147,8 +2142,8 @@ export const MusicPlayer: React.FC<Props> = ({
                           <div className="py-4 px-3 rounded-2xl bg-white/5 border border-white/10 text-center text-xs text-zinc-400">
                             {audiusError ||
                               (normalizedQuery
-                                ? `ไม่พบเพลง "${searchQuery.trim()}" บน Audius ลองค้นด้วยชื่อภาษาอังกฤษหรือวางลิงก์เพลงได้เลย`
-                                : 'ยังไม่มีรายการเพลงจาก Audius ในขณะนี้')}
+                                ? `ไม่พบเพลง "${searchQuery.trim()}" ลองค้นคำอื่นหรือวางลิงก์เพลงได้เลย`
+                                : 'ยังไม่มีรายการเพลงในหมวดนี้')}
                           </div>
                         );
                       }
@@ -2215,15 +2210,15 @@ export const MusicPlayer: React.FC<Props> = ({
                   </div>
 
                   {/* Quick shortcut to Video-to-Audio Converter */}
-                  <div className="p-3.5 rounded-2xl bg-white/6 border border-white/10 flex items-center justify-between gap-3">
+                  <div className="p-3 rounded-2xl bg-white/6 border border-white/10 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Film className="h-5 w-5 text-emerald-400 shrink-0" />
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white truncate">
-                          มีเสียงเพลงในคลิปวิดีโอ?
+                          แปลงคลิปวิดีโอเป็นเพลง
                         </div>
-                        <div className="text-[11px] text-zinc-400">
-                          แปลงคลิป MP4/MOV เป็นเพลงและตัดท่อนได้ทันที ไม่มีโฆษณา
+                        <div className="text-[11px] text-zinc-400 truncate">
+                          ดึงเสียงจากคลิปในเครื่องมาฟังได้เลย
                         </div>
                       </div>
                     </div>
@@ -2246,8 +2241,8 @@ export const MusicPlayer: React.FC<Props> = ({
                       <div className="flex items-center justify-between px-1">
                         <span className="text-xs font-bold text-zinc-300">
                           {normalizedQuery
-                            ? `พบในคลังเพลงเพิ่มเติม (${discoverSuggestions.length})`
-                            : 'เพลงแนะนำเพิ่มเติม (YouTube)'}
+                            ? `เพลงที่เกี่ยวข้อง (${discoverSuggestions.length})`
+                            : 'เพลงแนะนำเพิ่มเติม'}
                         </span>
                       </div>
 
@@ -2282,15 +2277,15 @@ export const MusicPlayer: React.FC<Props> = ({
                     </div>
                   )}
 
-                  {/* Helpful YouTube Search Link when query is typed */}
+                  {/* Helpful External Search Link when query is typed */}
                   {normalizedQuery && !detectedSearchYtId && !detectedSearchAudiusUrl && !detectedSearchDirectUrl && (
-                    <div className="p-3.5 rounded-2xl bg-white/6 border border-white/10 flex items-center justify-between gap-3">
+                    <div className="p-3 rounded-2xl bg-white/6 border border-white/10 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-white truncate">
-                          หา "{searchQuery.trim()}" บน YouTube Music
+                          ค้นหา "{searchQuery.trim()}" เพิ่มเติม
                         </div>
                         <div className="text-[11px] text-zinc-400">
-                          คัดลอกลิงก์เพลงมาวางในช่องค้นหาหรือแท็บเพิ่มเพลงเพื่อเล่นได้ทันที
+                          คัดลอกลิงก์เพลงมาวางเพื่อเปิดฟังได้ทันที
                         </div>
                       </div>
                       <a
@@ -2300,7 +2295,7 @@ export const MusicPlayer: React.FC<Props> = ({
                         className="px-3 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 whitespace-nowrap"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
-                        <span>เปิดค้นหา</span>
+                        <span>ค้นหา</span>
                       </a>
                     </div>
                   )}
@@ -2419,16 +2414,16 @@ export const MusicPlayer: React.FC<Props> = ({
                     />
                   )}
 
-                  {/* SUB-MODE 2: ANY LINK (YOUTUBE / AUDIUS / DIRECT AUDIO URL) */}
+                  {/* SUB-MODE 2: ADD VIA LINK */}
                   {addSubMode === 'url' && (
                     <div className="space-y-3.5">
-                      <div className="p-3.5 rounded-2xl bg-white/6 border border-white/10 space-y-1">
+                      <div className="p-3 rounded-2xl bg-white/6 border border-white/10">
                         <div className="text-xs font-bold text-white flex items-center gap-1.5">
                           <Link2 className="h-4 w-4 text-rose-400 shrink-0" />
-                          <span>วางลิงก์เพลงใดก็ได้ (Audius, ลิงก์ไฟล์เสียง หรือ YouTube)</span>
+                          <span>เพิ่มเพลงด้วยลิงก์</span>
                         </div>
-                        <p className="text-[11px] text-zinc-400 leading-relaxed">
-                          รองรับลิงก์ Audius (ไม่มีโฆษณา), ลิงก์ไฟล์เสียงตรง (.mp3 / .m4a / .wav / .ogg) และลิงก์ YouTube / YouTube Music พร้อมดึงชื่อเพลงให้อัตโนมัติ
+                        <p className="text-[11px] text-zinc-400 mt-0.5">
+                          วางลิงก์เพลงออนไลน์หรือลิงก์ไฟล์เสียง ระบบจะดึงชื่อเพลงให้อัตโนมัติ
                         </p>
                       </div>
 
@@ -2439,7 +2434,7 @@ export const MusicPlayer: React.FC<Props> = ({
                           </label>
                           <input
                             type="text"
-                            placeholder="https://audius.co/... หรือ https://...mp3 หรือ https://youtu.be/..."
+                            placeholder="วางลิงก์เพลง https://..."
                             value={inputUrl}
                             onChange={(e) => {
                               setInputUrl(e.target.value);
@@ -2450,7 +2445,7 @@ export const MusicPlayer: React.FC<Props> = ({
                           {isFetchingMeta && (
                             <p className="mt-1 text-[11px] text-zinc-400 flex items-center gap-1.5">
                               <Loader2 className="h-3 w-3 animate-spin" />
-                              <span>กำลังดึงชื่อเพลงและศิลปินอัตโนมัติ...</span>
+                              <span>กำลังดึงข้อมูลเพลง...</span>
                             </p>
                           )}
                         </div>
@@ -2458,7 +2453,7 @@ export const MusicPlayer: React.FC<Props> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                           <div>
                             <label className="block text-xs font-bold text-zinc-300 mb-1.5">
-                              ชื่อเพลง (เติมให้อัตโนมัติ):
+                              ชื่อเพลง (ถ้ามี):
                             </label>
                             <input
                               type="text"
@@ -2496,12 +2491,12 @@ export const MusicPlayer: React.FC<Props> = ({
                             <Globe className="h-4 w-4 shrink-0" />
                             <span>
                               {shareOnline
-                                ? 'แชร์เข้าเพลย์ลิสต์ออนไลน์ให้ทุกคนฟังด้วย'
-                                : 'เก็บไว้ฟังเฉพาะในเครื่องนี้เท่านั้น'}
+                                ? 'แชร์ให้ผู้เล่นอื่นฟังด้วย'
+                                : 'เก็บไว้ฟังเฉพาะเครื่องนี้'}
                             </span>
                           </span>
                           <span className="text-[11px] font-black shrink-0">
-                            {shareOnline ? 'เปิดอยู่' : 'ส่วนตัว'}
+                            {shareOnline ? 'สาธารณะ' : 'ส่วนตัว'}
                           </span>
                         </button>
 
@@ -2529,7 +2524,7 @@ export const MusicPlayer: React.FC<Props> = ({
                           ) : (
                             <Plus className="h-4 w-4" />
                           )}
-                          <span>เพิ่มและเล่นเพลงนี้ทันที</span>
+                          <span>เพิ่มและเล่นเพลงนี้</span>
                         </button>
                       </form>
                     </div>
@@ -2538,13 +2533,13 @@ export const MusicPlayer: React.FC<Props> = ({
                   {/* SUB-MODE 3: MULTI-FILE LOCAL AUDIO UPLOAD */}
                   {addSubMode === 'upload' && (
                     <div className="space-y-3.5">
-                      <div className="p-3.5 rounded-2xl bg-white/6 border border-white/10 space-y-1">
+                      <div className="p-3 rounded-2xl bg-white/6 border border-white/10">
                         <div className="text-xs font-bold text-white flex items-center gap-1.5">
                           <Upload className="h-4 w-4 text-rose-400 shrink-0" />
-                          <span>นำเข้าไฟล์เพลงจากเครื่อง (ไม่มีโฆษณา · เล่นออฟไลน์ได้)</span>
+                          <span>นำเข้าไฟล์เพลงจากเครื่อง</span>
                         </div>
-                        <p className="text-[11px] text-zinc-400 leading-relaxed">
-                          เลือกได้ทีละหลายเพลงพร้อมกัน รองรับ MP3, M4A, WAV, OGG, FLAC และ AAC บันทึกไว้ในเครื่องให้ฟังซ้ำได้ตลอด
+                        <p className="text-[11px] text-zinc-400 mt-0.5">
+                          เลือกได้ทีละหลายไฟล์ บันทึกไว้ฟังซ้ำในเครื่องได้ทันที
                         </p>
                       </div>
 
@@ -2561,7 +2556,7 @@ export const MusicPlayer: React.FC<Props> = ({
                         type="button"
                         disabled={isUploadingFiles}
                         onClick={() => fileInputRef.current?.click()}
-                        className="w-full min-h-[124px] p-5 rounded-2xl border border-dashed border-white/25 bg-white/5 hover:bg-white/10 hover:border-rose-400/60 transition flex flex-col items-center justify-center gap-2 text-center cursor-pointer disabled:opacity-50"
+                        className="w-full min-h-[120px] p-5 rounded-2xl border border-dashed border-white/25 bg-white/5 hover:bg-white/10 hover:border-rose-400/60 transition flex flex-col items-center justify-center gap-2 text-center cursor-pointer disabled:opacity-50"
                       >
                         <div className="h-11 w-11 rounded-2xl bg-rose-500/20 border border-rose-400/30 flex items-center justify-center text-rose-300">
                           {isUploadingFiles ? (
@@ -2572,11 +2567,11 @@ export const MusicPlayer: React.FC<Props> = ({
                         </div>
                         <div className="text-xs sm:text-sm font-bold text-white">
                           {isUploadingFiles
-                            ? 'กำลังบันทึกไฟล์เพลงลงเครื่อง...'
-                            : 'แตะเพื่อเลือกไฟล์เพลงจากเครื่อง (เลือกหลายไฟล์ได้)'}
+                            ? 'กำลังบันทึกไฟล์เพลง...'
+                            : 'แตะเพื่อเลือกไฟล์เพลงจากเครื่อง'}
                         </div>
                         <div className="text-[11px] text-zinc-400">
-                          MP3 · M4A · WAV · OGG · FLAC · AAC
+                          เลือกพร้อมกันได้หลายไฟล์
                         </div>
                       </button>
 

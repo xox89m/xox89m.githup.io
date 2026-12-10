@@ -1334,8 +1334,8 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-mono text-[11px]">
                     {filteredLogs.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="text-center py-8 text-slate-400">
-                          {loading ? 'กำลังโหลดข้อมูลจาก Firestore...' : 'ยังไม่มีบันทึกข้อมูลการเล่นในตัวกรองนี้'}
+                        <td colSpan={7} className="text-center py-8 text-slate-500 dark:text-slate-400">
+                          {loading ? 'กำลังโหลดข้อมูล...' : 'ยังไม่มีบันทึกข้อมูลการเล่นในตัวกรองนี้'}
                         </td>
                       </tr>
                     ) : (
@@ -1402,7 +1402,7 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
         <div className="px-5 py-3 bg-slate-50 dark:bg-slate-800/90 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
           <div className="flex items-center gap-2">
             <Database className="w-4 h-4 text-emerald-500" />
-            <span>เชื่อมต่อ Firestore: <strong className="font-mono text-slate-700 dark:text-slate-300">my-is-game / play_logs</strong></span>
+            <span>บันทึกข้อมูลออนไลน์อัตโนมัติ</span>
           </div>
           <button
             onClick={onClose}
