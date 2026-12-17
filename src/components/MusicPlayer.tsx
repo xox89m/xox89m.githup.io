@@ -57,6 +57,11 @@ import {
   isAudiusUrl,
   resolveAudiusUrl
 } from '../services/audiusService';
+import {
+  YouTubeSearchResult,
+  YOUTUBE_QUICK_MOODS,
+  searchYouTubeTracks
+} from '../services/youtubeSearchService';
 import { VideoToAudioConverter } from './VideoToAudioConverter';
 import { loadCustomAudio, saveCustomAudio, deleteCustomAudio } from '../utils/audioStorage';
 import { soundManager } from '../utils/audio';
@@ -204,6 +209,27 @@ export const MusicPlayer: React.FC<Props> = ({
   const [audiusSearchResults, setAudiusSearchResults] = useState<AudiusTrack[]>([]);
   const [isLoadingAudius, setIsLoadingAudius] = useState<boolean>(false);
   const [audiusError, setAudiusError] = useState<string | null>(null);
+
+  // Live YouTube Music Search state
+  const [ytSearchResults, setYtSearchResults] = useState<YouTubeSearchResult[]>([]);
+  const [isSearchingYt, setIsSearchingYt] = useState<boolean>(false);
+  const [ytSearchError, setYtSearchError] = useState<string | null>(null);
+  const [activeYtMood, setActiveYtMood] = useState<string | null>(null);
+
+  // Built-in YouTube Ad-Guard (auto-mutes & reloads past ad segments + Chrome Adblock helper)
+  const [adGuardEnabled, setAdGuardEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('chem_yt_adguard_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [showAdblockGuide, setShowAdblockGuide] = useState<boolean>(false);
+  const [ytReloadNonce, setYtReloadNonce] = useState<number>(0);
+  const [ytResumeStartSec, setYtResumeStartSec] = useState<number>(0);
+  const isAdDetectedRef = useRef<boolean>(false);
+  const lastAdReloadRef = useRef<number>(0);
 
   // Admin & user inline delete confirmation states
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -374,6 +400,55 @@ export const MusicPlayer: React.FC<Props> = ({
     };
   }, [isOpenModal, activeTab, searchQuery]);
 
+  // Debounced live YouTube search as user types (or when selecting a YouTube mood chip)
+  useEffect(() => {
+    if (!isOpenModal || activeTab !== 'queue') return;
+    const typedQuery = searchQuery.trim();
+    const moodObj = activeYtMood ? YOUTUBE_QUICK_MOODS.find((m) => m.id === activeYtMood) : null;
+    const effectiveQuery = typedQuery.length >= 2 ? typedQuery : moodObj?.query || '';
+
+    if (
+      !effectiveQuery ||
+      /^https?:\/\//i.test(effectiveQuery) ||
+      MusicStoreService.extractYouTubeId(effectiveQuery)
+    ) {
+      setYtSearchResults([]);
+      setYtSearchError(null);
+      setIsSearchingYt(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsSearchingYt(true);
+    setYtSearchError(null);
+
+    const delay = typedQuery.length >= 2 ? 360 : 80;
+    const timer = setTimeout(() => {
+      searchYouTubeTracks(effectiveQuery, 12)
+        .then((items) => {
+          if (cancelled) return;
+          setYtSearchResults(items);
+          if (items.length === 0) {
+            setYtSearchError('ไม่พบเพลงที่ตรงกัน ลองค้นด้วยชื่อเพลงหรือชื่อศิลปินอื่น');
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setYtSearchResults([]);
+            setYtSearchError('ค้นหาเพลงไม่สำเร็จชั่วคราว กรุณาลองใหม่');
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setIsSearchingYt(false);
+        });
+    }, delay);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpenModal, activeTab, searchQuery, activeYtMood]);
+
   // Auto-fetch YouTube or Audius metadata when pasting a link in Add URL form
   useEffect(() => {
     const trimmed = inputUrl.trim();
@@ -450,13 +525,43 @@ export const MusicPlayer: React.FC<Props> = ({
     return volume;
   };
 
-  // YouTube player state listener & accurate time sync
+  // YouTube player state listener, accurate time sync & built-in Ad-Guard
   useEffect(() => {
     const handleWindowMessage = (event: MessageEvent) => {
       if (typeof event.data !== 'string') return;
       try {
         const data = JSON.parse(event.data);
         if (data.event === 'infoDelivery' && data.info) {
+          // Built-in Ad-Guard: detect ad video_id mismatch inside YouTube IFrame
+          const reportedVid = data.info?.videoData?.video_id;
+          if (
+            adGuardEnabled &&
+            currentTrack.type === 'youtube' &&
+            typeof reportedVid === 'string' &&
+            reportedVid.length === 11 &&
+            currentTrack.src.length === 11
+          ) {
+            if (reportedVid !== currentTrack.src) {
+              if (!isAdDetectedRef.current) {
+                isAdDetectedRef.current = true;
+                sendYtCommand('mute');
+                const now = Date.now();
+                if (now - lastAdReloadRef.current > 8000) {
+                  lastAdReloadRef.current = now;
+                  setYtResumeStartSec(Math.max(0, Math.floor(localElapsedRef.current)));
+                  setYtReloadNonce((n) => n + 1);
+                }
+              }
+              return;
+            } else if (isAdDetectedRef.current) {
+              isAdDetectedRef.current = false;
+              if (!isMuted) {
+                sendYtCommand('unMute');
+                sendYtCommand('setVolume', [Math.round(getEffectiveVolume() * 100)]);
+              }
+            }
+          }
+
           if (typeof data.info.currentTime === 'number') {
             localElapsedRef.current = data.info.currentTime;
             lastSyncTimeRef.current = Date.now();
@@ -467,14 +572,14 @@ export const MusicPlayer: React.FC<Props> = ({
             setProgress(data.info.currentTime, dur);
           }
           if (typeof data.info.playerState === 'number') {
-            if (data.info.playerState === 0) {
+            if (data.info.playerState === 0 && !isAdDetectedRef.current) {
               nextTrack(true);
             } else if (data.info.playerState === 1 && !isPlaying) {
               setIsPlaying(true);
             }
           }
         } else if (data.event === 'onStateChange') {
-          if (data.info === 0) {
+          if (data.info === 0 && !isAdDetectedRef.current) {
             nextTrack(true);
           } else if (data.info === 1 && !isPlaying) {
             setIsPlaying(true);
@@ -485,7 +590,17 @@ export const MusicPlayer: React.FC<Props> = ({
 
     window.addEventListener('message', handleWindowMessage);
     return () => window.removeEventListener('message', handleWindowMessage);
-  }, [isPlaying, nextTrack, setProgress, setIsPlaying, currentTrack.duration]);
+  }, [
+    isPlaying,
+    isMuted,
+    adGuardEnabled,
+    nextTrack,
+    setProgress,
+    setIsPlaying,
+    currentTrack.duration,
+    currentTrack.src,
+    currentTrack.type
+  ]);
 
   // High-frequency accurate time polling
   useEffect(() => {
@@ -552,6 +667,8 @@ export const MusicPlayer: React.FC<Props> = ({
   useEffect(() => {
     localElapsedRef.current = 0;
     lastSyncTimeRef.current = Date.now();
+    isAdDetectedRef.current = false;
+    setYtResumeStartSec(0);
 
     if (currentTrack.type === 'youtube') {
       if (audioRef.current) audioRef.current.pause();
@@ -734,6 +851,42 @@ export const MusicPlayer: React.FC<Props> = ({
     setTimeout(() => {
       setActionFeedback((prev) => (prev?.text === text ? null : prev));
     }, 3200);
+  };
+
+  const handlePlayYouTubeResult = (item: YouTubeSearchResult, queueOnly = false) => {
+    soundManager.playClick();
+    const added = addCustomTrack(
+      {
+        id: `yt_${item.id}`,
+        title: item.title,
+        artist: item.artist,
+        type: 'youtube',
+        src: item.id,
+        duration: item.durationSec || 240,
+        category: 'custom',
+        coverUrl: item.thumbnailUrl,
+        bestPartSec: Math.round((item.durationSec || 240) * 0.25)
+      },
+      { syncOnline: true, addedBy: currentUserName, autoPlay: !queueOnly }
+    );
+    setAudioPlaybackError(null);
+    if (queueOnly) {
+      addToUpNext(added.id);
+      showToast('success', `เพิ่ม "${added.title}" เข้าคิวถัดไปแล้ว`);
+    } else {
+      showToast('success', `กำลังเล่น "${added.title}"`);
+    }
+  };
+
+  const toggleAdGuard = () => {
+    soundManager.playClick();
+    setAdGuardEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('chem_yt_adguard_v1', next ? 'true' : 'false');
+      } catch {}
+      return next;
+    });
   };
 
   const handlePlayAudiusTrack = (track: AudiusTrack, queueOnly = false) => {
@@ -1081,13 +1234,17 @@ export const MusicPlayer: React.FC<Props> = ({
         />
       )}
 
-      {/* Off-screen YouTube IFrame Player */}
+      {/* Off-screen YouTube IFrame Player (privacy-enhanced nocookie + Ad-Guard reload key) */}
       <div
         className="fixed -top-[9999px] -left-[9999px] w-48 h-48 opacity-0 pointer-events-none z-[-1] overflow-hidden"
         aria-hidden="true"
       >
         <iframe
-          key={currentTrack.type === 'youtube' ? currentTrack.src : 'yt-iframe-default'}
+          key={
+            currentTrack.type === 'youtube'
+              ? `${currentTrack.src}_${ytReloadNonce}`
+              : 'yt-iframe-default'
+          }
           ref={ytIframeRef}
           id="chem-game-yt-player"
           width="200"
@@ -1096,7 +1253,9 @@ export const MusicPlayer: React.FC<Props> = ({
             currentTrack.type === 'youtube' ? currentTrack.src : 'WtcKJtwMD2E'
           }?enablejsapi=1&origin=${encodeURIComponent(
             typeof window !== 'undefined' ? window.location.origin : ''
-          )}&playsinline=1&autoplay=${isPlaying ? 1 : 0}`}
+          )}&playsinline=1&autoplay=${isPlaying ? 1 : 0}&rel=0&modestbranding=1&iv_load_policy=3&disablekb=1${
+            ytResumeStartSec > 0 ? `&start=${ytResumeStartSec}` : ''
+          }`}
           title={currentTrack.title}
           allow="autoplay; encrypted-media"
           onLoad={() => sendListeningHandshake()}
@@ -1420,6 +1579,23 @@ export const MusicPlayer: React.FC<Props> = ({
                   type="button"
                   onClick={() => {
                     soundManager.playClick();
+                    setShowAdblockGuide((prev) => !prev);
+                  }}
+                  title="ตั้งค่าตัวกันโฆษณา YouTube"
+                  className={`h-9 px-2.5 rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition whitespace-nowrap border ${
+                    adGuardEnabled
+                      ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/30'
+                      : 'bg-white/10 hover:bg-white/15 text-zinc-300 border-white/10'
+                  }`}
+                >
+                  <Shield className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">กันโฆษณา</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundManager.playClick();
                     toggleBarHidden();
                   }}
                   title={isBarHidden ? 'แสดงแถบเพลงเต็มด้านล่าง' : 'ย่อเป็นปุ่มลอย'}
@@ -1446,6 +1622,49 @@ export const MusicPlayer: React.FC<Props> = ({
                 </button>
               </div>
             </div>
+
+            {/* Compact Collapsible YouTube Ad-Guard & Chrome Adblock Panel */}
+            {showAdblockGuide && (
+              <div className="relative z-20 mx-4 sm:mx-5 mt-2.5 p-3 rounded-2xl bg-zinc-900/95 border border-emerald-500/30 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-black text-white flex items-center gap-1.5">
+                      <Shield className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                      <span>โหมดกันโฆษณา YouTube ในแอป</span>
+                    </div>
+                    <p className="text-[11px] text-zinc-400 mt-0.5">
+                      ปิดเสียงและรีโหลดข้ามโฆษณาอัตโนมัติเมื่อตรวจพบ
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={toggleAdGuard}
+                    className={`px-3 py-1.5 rounded-xl font-black text-[11px] shrink-0 cursor-pointer transition ${
+                      adGuardEnabled
+                        ? 'bg-emerald-500 text-zinc-950 hover:bg-emerald-400'
+                        : 'bg-white/10 text-zinc-300 hover:bg-white/20'
+                    }`}
+                  >
+                    {adGuardEnabled ? 'เปิดอยู่' : 'ปิดอยู่'}
+                  </button>
+                </div>
+
+                <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-zinc-300 leading-snug">
+                    บล็อกโฆษณา 100% บนเบราว์เซอร์ แนะนำติดตั้งส่วนเสริม Chrome
+                  </span>
+                  <a
+                    href="https://chromewebstore.google.com/search/Adblock%20for%20YouTube"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1.5 rounded-xl bg-white text-zinc-950 hover:bg-zinc-200 font-black text-[11px] flex items-center gap-1 shrink-0 whitespace-nowrap"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>Adblock Chrome</span>
+                  </a>
+                </div>
+              </div>
+            )}
 
             {/* Segmented Navigation Bar (Fixed, Single-Line Controls) */}
             <div className="relative z-10 px-4 sm:px-5 pt-3 pb-2 shrink-0">
@@ -1750,20 +1969,51 @@ export const MusicPlayer: React.FC<Props> = ({
                       <input
                         type="text"
                         value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="ค้นหาชื่อเพลง ศิลปิน หรือวางลิงก์..."
+                        onChange={(e) => {
+                          setSearchQuery(e.target.value);
+                          if (e.target.value.trim().length > 0) setActiveYtMood(null);
+                        }}
+                        placeholder="ค้นหาเพลงจาก YouTube พิมพ์ชื่อเพลง ศิลปิน หรือวางลิงก์..."
                         className="w-full min-h-[44px] pl-10 pr-10 rounded-2xl bg-white/10 border border-white/15 text-sm text-white placeholder:text-zinc-400 focus:border-rose-400 focus:bg-white/12 focus:outline-hidden"
                       />
                       {searchQuery && (
                         <button
                           type="button"
-                          onClick={() => setSearchQuery('')}
+                          onClick={() => {
+                            setSearchQuery('');
+                            setActiveYtMood(null);
+                          }}
                           aria-label="ล้างคำค้นหา"
                           className="absolute right-2.5 top-1/2 -translate-y-1/2 h-7 w-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-zinc-300 cursor-pointer"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
                       )}
+                    </div>
+
+                    {/* Quick Live YouTube Mood Chips */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                      {YOUTUBE_QUICK_MOODS.map((mood) => {
+                        const active = activeYtMood === mood.id && !normalizedQuery;
+                        return (
+                          <button
+                            key={mood.id}
+                            type="button"
+                            onClick={() => {
+                              soundManager.playClick();
+                              setSearchQuery('');
+                              setActiveYtMood((prev) => (prev === mood.id ? null : mood.id));
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                              active
+                                ? 'bg-rose-500 text-white'
+                                : 'bg-white/8 text-zinc-300 hover:bg-white/15 hover:text-white'
+                            }`}
+                          >
+                            {mood.label}
+                          </button>
+                        );
+                      })}
                     </div>
 
                     {/* Horizontal Category Filter Strip */}
@@ -2085,6 +2335,90 @@ export const MusicPlayer: React.FC<Props> = ({
                     )}
                   </div>
 
+                  {/* LIVE YOUTUBE SEARCH RESULTS SECTION */}
+                  {(normalizedQuery.length >= 2 || activeYtMood) &&
+                    !detectedSearchYtId &&
+                    !detectedSearchAudiusUrl &&
+                    !detectedSearchDirectUrl && (
+                      <div className="space-y-2.5 pt-2 border-t border-white/10">
+                        <div className="flex items-center justify-between gap-2 px-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Search className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+                            <span className="text-xs font-bold text-white truncate">
+                              {normalizedQuery
+                                ? `ผลการค้นหา YouTube: "${searchQuery.trim()}"`
+                                : `YouTube · ${
+                                    YOUTUBE_QUICK_MOODS.find((m) => m.id === activeYtMood)?.label || ''
+                                  }`}
+                            </span>
+                          </div>
+                          {isSearchingYt && (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-rose-400 shrink-0" />
+                          )}
+                        </div>
+
+                        {isSearchingYt && ytSearchResults.length === 0 ? (
+                          <div className="py-5 text-center text-xs text-zinc-400 flex items-center justify-center gap-2">
+                            <Loader2 className="h-4 w-4 animate-spin text-rose-400" />
+                            <span>กำลังค้นหาเพลงบน YouTube...</span>
+                          </div>
+                        ) : ytSearchResults.length === 0 ? (
+                          <div className="py-4 px-3 rounded-2xl bg-white/5 border border-white/10 text-center text-xs text-zinc-400">
+                            {ytSearchError || 'ไม่พบเพลงที่ตรงกับคำค้นหานี้'}
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {ytSearchResults.map((item) => (
+                              <div
+                                key={`yt_search_${item.id}`}
+                                className="p-2.5 rounded-2xl bg-white/6 border border-white/10 hover:bg-white/12 flex items-center justify-between gap-2.5 transition"
+                              >
+                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                                  <img
+                                    src={item.thumbnailUrl}
+                                    alt={item.title}
+                                    loading="lazy"
+                                    className="h-10 w-10 rounded-xl object-cover shrink-0 bg-zinc-800 border border-white/10"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-bold text-xs text-white truncate">
+                                      {item.title}
+                                    </div>
+                                    <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 truncate mt-0.5">
+                                      <span className="truncate">{item.artist}</span>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="font-mono text-[10px] tabular-nums shrink-0">
+                                        {formatTime(item.durationSec)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePlayYouTubeResult(item, true)}
+                                    title="เพิ่มเข้าคิวถัดไป"
+                                    className="h-9 w-9 rounded-xl bg-white/8 hover:bg-white/15 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer transition"
+                                  >
+                                    <ListPlus className="h-4 w-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handlePlayYouTubeResult(item, false)}
+                                    className="min-h-[36px] px-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-black flex items-center gap-1 shrink-0 cursor-pointer transition"
+                                  >
+                                    <Play className="h-3.5 w-3.5 fill-white" />
+                                    <span>เล่นเลย</span>
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                   {/* LIVE AUDIUS AD-FREE STREAMING SECTION */}
                   <div className="space-y-2.5 pt-2 border-t border-white/10">
                     <div className="flex items-center justify-between gap-2 px-1">
@@ -2092,7 +2426,7 @@ export const MusicPlayer: React.FC<Props> = ({
                         <Radio className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                         <span className="text-xs font-bold text-white truncate">
                           {normalizedQuery
-                            ? 'ผลการค้นหาเพลงออนไลน์'
+                            ? 'เพลงออนไลน์เพิ่มเติม (ไม่มีโฆษณา)'
                             : 'เพลงแนะนำ · ไม่มีโฆษณา'}
                         </span>
                       </div>

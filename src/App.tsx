@@ -63,6 +63,7 @@ export default function App() {
     isAdmin,
     registerWithPassword,
     loginWithPassword,
+    signInWithGooglePopup,
     loginAsAdmin,
     logoutAdmin,
     getAdminProof,
@@ -1448,6 +1449,7 @@ export default function App() {
         isAdmin={isAdmin}
         onRegisterPassword={registerWithPassword}
         onLoginPassword={loginWithPassword}
+        onSignInGoogle={signInWithGooglePopup}
         onLoginAdmin={loginAsAdmin}
         onLogoutAdmin={logoutAdmin}
         onSetPassword={setAccountPassword}
@@ -1519,6 +1521,7 @@ export default function App() {
         onUpdateOptionalName={handleOptionalAssessmentName}
         onLoginPassword={loginWithPassword}
         onRegisterPassword={registerWithPassword}
+        onSignInGoogle={signInWithGooglePopup}
         onCheckUsername={checkUsernameAvailability}
         onComplete={handleAssessmentComplete}
       />

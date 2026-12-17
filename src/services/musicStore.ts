@@ -17,8 +17,8 @@ import {
   setDoc,
   writeBatch
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { sanitizeDocId } from './onlineAuthService';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { isVerifiedFirebaseAdmin, sanitizeDocId } from './onlineAuthService';
 
 export interface LyricLine {
   time: number;
@@ -1028,11 +1028,11 @@ class MusicStoreService {
   }
 
   /**
-   * Admin-only permanent track deletion (works on default curated songs, shared Firestore songs, and local files).
+   * Admin-only permanent track deletion (strictly verified sole-owner Google Admin only).
    */
   public async deleteTrackAsAdmin(
     trackId: string,
-    adminProof: string | null
+    _adminProof?: string | null
   ): Promise<{ ok: boolean; error?: string }> {
     const target = this.state.playlist.find((t) => t.id === trackId);
     if (!target) {
@@ -1045,8 +1045,8 @@ class MusicStoreService {
       return { ok: true };
     }
 
-    if (!adminProof || !/^[a-f0-9]{64}$/.test(adminProof)) {
-      return { ok: false, error: 'ต้องเข้าสู่ระบบบัญชีแอดมิน (XOX89m) ก่อนลบเพลง' };
+    if (!isVerifiedFirebaseAdmin(auth.currentUser)) {
+      return { ok: false, error: 'เฉพาะบัญชีแอดมินที่เข้าสู่ระบบด้วย Google เท่านั้นที่ลบเพลงได้' };
     }
 
     const safeTrackId = sanitizeDocId(trackId);
@@ -1055,13 +1055,6 @@ class MusicStoreService {
 
     try {
       const batch = writeBatch(db);
-      const proofRef = doc(db, ADMIN_VERIFICATIONS_COLLECTION, safeTrackId);
-      batch.set(proofRef, {
-        proof: adminProof,
-        targetId: safeTrackId,
-        timestamp: Date.now()
-      });
-
       if (isSharedTrack) {
         batch.delete(doc(db, MUSIC_TRACKS_COLLECTION, safeTrackId));
       }
@@ -1072,7 +1065,9 @@ class MusicStoreService {
         });
       }
 
-      await batch.commit();
+      if (isSharedTrack || isDefaultTrack) {
+        await batch.commit();
+      }
 
       // Update local state immediately
       this.deletedIds.add(safeTrackId);

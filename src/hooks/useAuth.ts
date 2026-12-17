@@ -1,12 +1,17 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from '../lib/firebase';
 import { UserProfile } from '../types';
 import { getLocalBackupLogs } from '../services/analytics';
 import {
   checkUsernameAvailabilityFirestore,
   hydratePlayerFromFirestore,
+  hydrateOrCreateGoogleUserFirestore,
   registerAccountFirestore,
   loginAccountFirestore,
   signInWithGoogleEmailFirestore,
+  signOutFirebaseAuth,
+  isVerifiedFirebaseAdmin,
   changePasswordFirestore,
   updateProfileFirestore,
   syncScoreToFirestore,
@@ -125,6 +130,47 @@ export function useAuth() {
     };
   }, []);
 
+  // Listen to real Firebase Authentication state (restores real Google Sign-In & strict sole-owner Admin)
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (!active) return;
+      if (!fbUser) {
+        adminProofRef.current = null;
+        setIsAdmin(false);
+        return;
+      }
+
+      // Strictly verify sole-owner Google email via live Firebase Auth token state
+      const adminVerified = isVerifiedFirebaseAdmin(fbUser);
+      adminProofRef.current = null;
+      setIsAdmin(adminVerified);
+
+      const expectedUid = sanitizeDocId(`google_${fbUser.uid}`);
+      const res = await hydrateOrCreateGoogleUserFirestore(fbUser, user);
+      if (!active || !res.ok || !res.user) return;
+      setHasActiveSession(true);
+      setUser((prev) => {
+        if (prev.hasPassword && prev.id !== expectedUid && !adminVerified) {
+          return prev;
+        }
+        return {
+          ...prev,
+          ...res.user!,
+          id: expectedUid,
+          email: fbUser.email || res.user!.email,
+          photoUrl: fbUser.photoURL || res.user!.photoUrl,
+          authProvider: 'google',
+          isGuest: false
+        };
+      });
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
   const checkUsernameAvailability = useCallback(async (username: string): Promise<UsernameCheckResult> => {
     return checkUsernameAvailabilityFirestore(username, user.id);
   }, [user.id]);
@@ -145,11 +191,14 @@ export function useAuth() {
     if (res.ok && res.user) {
       adminProofRef.current = null;
       setIsAdmin(false);
+      void signOutFirebaseAuth();
       setHasActiveSession(true);
       setUser((prev) => ({
         ...prev,
         ...res.user!,
         name: sanitizeUserName(res.user!.name, username.trim()),
+        authProvider: 'password',
+        photoUrl: undefined,
         isGuest: false,
         hasPassword: true
       }));
@@ -163,17 +212,15 @@ export function useAuth() {
   ): Promise<AuthActionResult> => {
     const res = await loginAccountFirestore(identifier, password);
     if (res.ok && res.user) {
-      if (res.isAdmin && res.adminProof) {
-        adminProofRef.current = res.adminProof;
-        setIsAdmin(true);
-      } else {
-        adminProofRef.current = null;
-        setIsAdmin(false);
-      }
+      adminProofRef.current = null;
+      setIsAdmin(false);
+      void signOutFirebaseAuth();
       setHasActiveSession(true);
       setUser({
         ...res.user,
         name: sanitizeUserName(res.user.name, identifier.trim()),
+        authProvider: 'password',
+        photoUrl: undefined,
         isGuest: false,
         hasPassword: true,
         unlockedAchievements: Array.isArray(res.user.unlockedAchievements) ? res.user.unlockedAchievements : [],
@@ -182,20 +229,23 @@ export function useAuth() {
         exploredElements: []
       });
     }
-    return { ok: res.ok, error: res.error, user: res.user, isAdmin: res.isAdmin };
+    return { ok: res.ok, error: res.error, user: res.user, isAdmin: false };
   }, []);
 
   const signInWithGooglePopup = useCallback(async (): Promise<AuthActionResult> => {
     const res = await signInWithGoogleEmailFirestore(user);
     if (res.ok && res.user) {
+      const adminVerified = isVerifiedFirebaseAdmin(auth.currentUser);
       adminProofRef.current = null;
-      setIsAdmin(false);
+      setIsAdmin(adminVerified);
       setHasActiveSession(true);
       setUser((prev) => ({
         ...prev,
         ...res.user!,
+        authProvider: 'google',
         isGuest: false
       }));
+      return { ...res, isAdmin: adminVerified };
     }
     return res;
   }, [user]);
@@ -247,29 +297,11 @@ export function useAuth() {
     return res;
   }, [user]);
 
-  const loginWithGoogle = useCallback(async (googleData: { name: string; email: string; avatar?: string; id?: string }) => {
-    const userId = sanitizeDocId(googleData.id || `google-${googleData.email.replace(/[^a-zA-Z0-9]/g, '_')}`);
-    const nextUser: UserProfile = {
-      ...user,
-      id: userId,
-      name: sanitizeUserName(googleData.name, user.name),
-      email: googleData.email,
-      avatar: googleData.avatar || 'atom',
-      isGuest: false
-    };
-    setUser(nextUser);
-    const hydrated = await hydratePlayerFromFirestore(nextUser);
-    if (hydrated) {
-      setUser(hydrated);
-    } else {
-      await updateProfileFirestore(nextUser, nextUser.name, nextUser.avatar);
-    }
-  }, [user]);
-
   const logout = useCallback(() => {
     adminProofRef.current = null;
     setIsAdmin(false);
     setHasActiveSession(false);
+    void signOutFirebaseAuth();
     const guestUser = createFreshGuestProfile();
     setUser(guestUser);
     try {
@@ -384,7 +416,6 @@ export function useAuth() {
     getAdminProof,
     setAccountPassword,
     checkUsernameAvailability,
-    loginWithGoogle,
     logout,
     updateProfile,
     addScore,

@@ -4,7 +4,12 @@ import {
   setDoc,
   runTransaction
 } from 'firebase/firestore';
-import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  type User as FirebaseUser
+} from 'firebase/auth';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { UserProfile } from '../types';
 
@@ -33,11 +38,24 @@ const USERNAMES_COLLECTION = 'usernames';
 const CREDENTIALS_COLLECTION = 'account_credentials';
 const SCORE_EVENTS_COLLECTION = 'score_events';
 
-// One-way PBKDF2-SHA256 (150,000 iterations) verifier for strict admin access (no plaintext password stored)
+// Strict single-owner Admin identity: ONLY verified Firebase Google Auth for this exact email
+export const ADMIN_GOOGLE_EMAIL = 'xox89m97@gmail.com';
 export const ADMIN_PLAYER_ID = 'admin_xox89m';
 export const ADMIN_USERNAME_EXACT = 'XOX89m';
-const ADMIN_PBKDF2_SALT_HEX = '7a4e91c308f52d6b4c9e1a30f8b2d574';
-const ADMIN_PBKDF2_HASH_HEX = '83bce6944fcbc2c8919e4baeeb4e7788237d1e526c7050b73234f5ffd48a9557';
+
+/**
+ * Strictly verify that the live Firebase Auth user is signed in via Google with a verified
+ * email matching the sole owner admin email (`xox89m97@gmail.com`).
+ * Any other email, unverified email, guest, or password account ALWAYS returns false.
+ */
+export function isVerifiedFirebaseAdmin(fbUser: FirebaseUser | null | undefined): boolean {
+  if (!fbUser) return false;
+  const verifiedEmail = normalizeEmail(fbUser.email || '');
+  const hasGoogleProvider = Array.isArray(fbUser.providerData)
+    ? fbUser.providerData.some((p) => p?.providerId === 'google.com')
+    : false;
+  return fbUser.emailVerified === true && hasGoogleProvider && verifiedEmail === ADMIN_GOOGLE_EMAIL;
+}
 
 const REMOVED_BOT_NAMES = new Set([
   'บอส3/1',
@@ -178,84 +196,16 @@ function timingSafeEqualHex(a: string, b: string): boolean {
 }
 
 /**
- * Strictly verify Admin credentials (case-sensitive username XOX89m + PBKDF2-SHA256 verified password)
- * and load or initialize the unified persistent Admin player account in Firestore.
+ * Admin access is restricted exclusively to verified Google Sign-In with the sole owner email.
  */
 export async function verifyAdminCredentials(
-  username: string,
-  password: string
+  _username: string,
+  _password: string
 ): Promise<AdminLoginResult> {
-  const cleanUser = (username || '').trim();
-  if (cleanUser !== ADMIN_USERNAME_EXACT) {
-    return { ok: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' };
-  }
-  if (!password || password.length < 8) {
-    return { ok: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' };
-  }
-
-  try {
-    const candidateHash = await derivePasswordHash(password, ADMIN_PBKDF2_SALT_HEX, 150000);
-    if (!timingSafeEqualHex(candidateHash, ADMIN_PBKDF2_HASH_HEX)) {
-      return { ok: false, error: 'รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง' };
-    }
-    const adminProof = await sha256Hex(`${ADMIN_USERNAME_EXACT}:${password}:chem-admin-v1`);
-
-    // Load or create unified persistent Admin profile in Firestore
-    let adminProfile: UserProfile = {
-      id: ADMIN_PLAYER_ID,
-      name: ADMIN_USERNAME_EXACT,
-      avatar: 'crown',
-      totalPoints: 0,
-      level: 1,
-      gamesPlayed: 0,
-      wins: 0,
-      highestCombo: 0,
-      accuracy: 0,
-      totalAnswered: 0,
-      isGuest: false,
-      hasPassword: true,
-      unlockedAchievements: [],
-      modesPlayed: [],
-      achievementsProgress: {},
-      exploredElements: []
-    };
-
-    try {
-      const playerRef = doc(db, PLAYERS_COLLECTION, ADMIN_PLAYER_ID);
-      const snap = await getDoc(playerRef);
-      if (snap.exists()) {
-        const restored = docToUserProfile(snap.data() as Record<string, unknown>, ADMIN_PLAYER_ID);
-        adminProfile = {
-          ...adminProfile,
-          ...restored,
-          id: ADMIN_PLAYER_ID,
-          name: ADMIN_USERNAME_EXACT,
-          isGuest: false,
-          hasPassword: true
-        };
-      } else {
-        const nameKey = await computeUsernameKey(ADMIN_USERNAME_EXACT);
-        const payload = buildPlayerDocPayload(adminProfile, nameKey);
-        await setDoc(playerRef, payload);
-        const unameRef = doc(db, USERNAMES_COLLECTION, nameKey);
-        const unameSnap = await getDoc(unameRef);
-        if (!unameSnap.exists()) {
-          await setDoc(unameRef, {
-            playerId: ADMIN_PLAYER_ID,
-            displayName: ADMIN_USERNAME_EXACT,
-            hasPassword: true,
-            updatedAt: Date.now()
-          });
-        }
-      }
-    } catch (syncErr) {
-      console.warn('Admin Firestore profile sync fallback:', syncErr);
-    }
-
-    return { ok: true, adminProof, user: adminProfile };
-  } catch {
-    return { ok: false, error: 'ไม่สามารถตรวจสอบสิทธิ์แอดมินได้ กรุณาลองใหม่' };
-  }
+  return {
+    ok: false,
+    error: 'สิทธิ์แอดมินเปิดใช้งานเฉพาะบัญชี Google ของเจ้าของระบบเท่านั้น'
+  };
 }
 
 function validateUsernameText(raw: string, allowAdminAccount = false): string | null {
@@ -412,6 +362,12 @@ export async function registerAccountFirestore(
   if (cleanEmail && !isValidEmailFormat(cleanEmail)) {
     return { ok: false, error: 'รูปแบบอีเมลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง' };
   }
+  if (cleanEmail && cleanEmail === ADMIN_GOOGLE_EMAIL) {
+    return {
+      ok: false,
+      error: 'อีเมลนี้สงวนไว้สำหรับผู้ดูแลระบบ กรุณาเข้าสู่ระบบผ่านปุ่ม Google'
+    };
+  }
   if (typeof password !== 'string' || password.length < 4 || password.length > 64) {
     return { ok: false, error: 'รหัสผ่านต้องมีความยาว 4–64 ตัวอักษร' };
   }
@@ -551,18 +507,15 @@ export async function loginAccountFirestore(
     return { ok: false, error: 'กรุณากรอกอีเมลหรือชื่อผู้ใช้ และรหัสผ่านให้ครบถ้วน' };
   }
 
-  // Unified Admin Account Login: XOX89m signs in directly via the normal login form
-  if (normalizeUsername(rawInput) === normalizeUsername(ADMIN_USERNAME_EXACT)) {
-    const adminRes = await verifyAdminCredentials(rawInput, password);
-    if (adminRes.ok && adminRes.user && adminRes.adminProof) {
-      return {
-        ok: true,
-        user: adminRes.user,
-        isAdmin: true,
-        adminProof: adminRes.adminProof
-      };
-    }
-    return { ok: false, error: adminRes.error || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' };
+  // Admin access is strictly via verified Google Sign-In only (never via password login)
+  if (
+    normalizeUsername(rawInput) === normalizeUsername(ADMIN_USERNAME_EXACT) ||
+    normalizeEmail(rawInput) === ADMIN_GOOGLE_EMAIL
+  ) {
+    return {
+      ok: false,
+      error: 'บัญชีผู้ดูแลระบบเข้าสู่ระบบผ่านปุ่ม Google เท่านั้น'
+    };
   }
 
   try {
@@ -623,45 +576,54 @@ export async function loginAccountFirestore(
 }
 
 /**
- * One-click Sign in with Google Email via Firebase Authentication popup (`signInWithPopup`).
+ * Hydrate or create a Firestore player profile for a verified Firebase Authentication Google user.
  */
-export async function signInWithGoogleEmailFirestore(
+export async function hydrateOrCreateGoogleUserFirestore(
+  fbUser: FirebaseUser,
   currentUser: UserProfile
 ): Promise<OnlineAuthResult> {
+  const uid = sanitizeDocId(`google_${fbUser.uid}`);
+  const email = normalizeEmail(fbUser.email || '');
+  const adminVerified = isVerifiedFirebaseAdmin(fbUser);
+  const photoUrl = fbUser.photoURL || undefined;
+  const rawDisplay = (fbUser.displayName || email.split('@')[0] || 'นักเคมี')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, 24);
+  const fallbackName = rawDisplay.length >= 2 ? rawDisplay : `นักเคมี_${uid.slice(-4)}`;
+
   try {
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
-    const credential = await signInWithPopup(auth, provider);
-    const fbUser = credential.user;
-
-    const uid = sanitizeDocId(`google_${fbUser.uid}`);
-    const email = normalizeEmail(fbUser.email || '');
-    const rawDisplay = (fbUser.displayName || email.split('@')[0] || 'นักเคมี').trim().slice(0, 24);
-    const fallbackName = rawDisplay.length >= 2 ? rawDisplay : `นักเคมี_${uid.slice(-4)}`;
-
     const existingSnap = await getDoc(doc(db, PLAYERS_COLLECTION, uid));
     if (existingSnap.exists()) {
       const restored = docToUserProfile(existingSnap.data() as Record<string, unknown>, uid);
       return {
         ok: true,
+        isAdmin: adminVerified,
         user: {
           ...restored,
           email: email || undefined,
+          photoUrl,
+          authProvider: 'google',
           isGuest: false
         }
       };
     }
 
-    // Create new linked player profile preserving guest points if any
+    // Create new linked player profile preserving guest points earned prior to login
     let chosenName = fallbackName;
     if (normalizeUsername(chosenName) === normalizeUsername(ADMIN_USERNAME_EXACT)) {
       chosenName = `Player_${uid.slice(-4)}`;
     }
     let nameKey = await computeUsernameKey(chosenName);
-    const unameSnap = await getDoc(doc(db, USERNAMES_COLLECTION, nameKey));
-    if (unameSnap.exists() && unameSnap.data().playerId !== uid) {
-      chosenName = `${chosenName.slice(0, 18)}_${uid.slice(-4)}`;
+    const unameRef = doc(db, USERNAMES_COLLECTION, nameKey);
+    const unameSnap = await getDoc(unameRef);
+    let canReserveName = !unameSnap.exists() || unameSnap.data().playerId === uid;
+
+    if (!canReserveName) {
+      chosenName = `${chosenName.slice(0, 17)}_${uid.slice(-5)}`;
       nameKey = await computeUsernameKey(chosenName);
+      const retrySnap = await getDoc(doc(db, USERNAMES_COLLECTION, nameKey));
+      canReserveName = !retrySnap.exists() || retrySnap.data().playerId === uid;
     }
 
     const newProfile: UserProfile = {
@@ -669,42 +631,122 @@ export async function signInWithGoogleEmailFirestore(
       id: uid,
       name: chosenName,
       email: email || undefined,
+      photoUrl,
+      authProvider: 'google',
       avatar: currentUser.avatar || 'atom',
       isGuest: false,
-      hasPassword: Boolean(currentUser.hasPassword)
+      hasPassword: false
     };
     const payload = buildPlayerDocPayload(newProfile, nameKey);
     await setDoc(doc(db, PLAYERS_COLLECTION, uid), payload);
-    await setDoc(doc(db, USERNAMES_COLLECTION, nameKey), {
-      playerId: uid,
-      displayName: chosenName,
-      hasPassword: false,
-      updatedAt: Date.now()
-    });
+
+    if (canReserveName) {
+      try {
+        await setDoc(doc(db, USERNAMES_COLLECTION, nameKey), {
+          playerId: uid,
+          displayName: chosenName,
+          hasPassword: false,
+          updatedAt: Date.now()
+        });
+      } catch {
+        // Non-blocking: player profile is already saved
+      }
+    }
 
     return {
       ok: true,
+      isAdmin: adminVerified,
       user: {
         ...newProfile,
         ...payload,
-        email: email || undefined
+        email: email || undefined,
+        photoUrl,
+        authProvider: 'google',
+        isGuest: false
       }
     };
   } catch (err) {
+    console.warn('Firestore Google profile sync fallback:', err);
+    return {
+      ok: true,
+      isAdmin: adminVerified,
+      user: {
+        ...currentUser,
+        id: uid,
+        name: fallbackName,
+        email: email || undefined,
+        photoUrl,
+        authProvider: 'google',
+        isGuest: false,
+        hasPassword: false
+      }
+    };
+  }
+}
+
+/**
+ * Real Google Sign-In via Firebase Authentication popup (`signInWithPopup`).
+ */
+export async function signInWithGoogleEmailFirestore(
+  currentUser: UserProfile
+): Promise<OnlineAuthResult> {
+  try {
+    const provider = new GoogleAuthProvider();
+    provider.addScope('email');
+    provider.addScope('profile');
+    provider.setCustomParameters({ prompt: 'select_account' });
+
+    const credential = await signInWithPopup(auth, provider);
+    return await hydrateOrCreateGoogleUserFirestore(credential.user, currentUser);
+  } catch (err) {
     const code = (err as { code?: string })?.code || '';
+    console.error('Firebase Google Sign-In error:', code, err);
+
     if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-      return { ok: false, error: 'ยกเลิกการเข้าสู่ระบบด้วย Google' };
+      return { ok: false, error: 'คุณปิดหน้าต่างเลือกบัญชี Google ก่อนเข้าสู่ระบบสำเร็จ' };
     }
-    if (code === 'auth/unauthorized-domain') {
+    if (code === 'auth/popup-blocked') {
       return {
         ok: false,
-        error: 'โดเมนนี้ยังไม่ได้เพิ่มใน Google Sign-In กรุณาใช้อีเมลและรหัสผ่านด้านล่างแทนได้ทันที'
+        error: 'เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป Google กรุณาอนุญาตป๊อปอัปของเว็บนี้แล้วกดลองใหม่อีกครั้ง'
+      };
+    }
+    if (code === 'auth/unauthorized-domain') {
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      return {
+        ok: false,
+        error: `โดเมน "${host}" ยังไม่ได้รับอนุญาตใน Firebase Authentication (กรุณาเพิ่มใน Authorized domains)`
+      };
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return {
+        ok: false,
+        error: 'ยังไม่ได้เปิดใช้งานผู้ให้บริการ Google ใน Firebase Authentication Console'
+      };
+    }
+    if (code === 'auth/network-request-failed') {
+      return {
+        ok: false,
+        error: 'การเชื่อมต่ออินเทอร์เน็ตขัดข้อง ไม่สามารถติดต่อเซิร์ฟเวอร์ Google ได้'
       };
     }
     return {
       ok: false,
-      error: 'ไม่สามารถเปิดหน้าต่าง Google Sign-In ได้ กรุณาใช้อีเมลและรหัสผ่านแทน'
+      error: `ไม่สามารถเข้าสู่ระบบด้วย Google ได้ (${code || 'unknown'}) กรุณาลองใหม่อีกครั้ง`
     };
+  }
+}
+
+/**
+ * Sign out from Firebase Authentication session cleanly.
+ */
+export async function signOutFirebaseAuth(): Promise<void> {
+  try {
+    if (auth.currentUser) {
+      await signOut(auth);
+    }
+  } catch (err) {
+    console.warn('Firebase signOut error:', err);
   }
 }
 

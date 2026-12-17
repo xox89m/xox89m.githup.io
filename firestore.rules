@@ -197,20 +197,12 @@ service cloud.firestore {
              data.updatedAt is number && data.updatedAt >= 0;
     }
 
-    // 11. Write-Only Cryptographic Admin Action Verification
+    // 11. Strict Single-Owner Firebase Auth Email Admin Verification
     function isFirebaseEmailAdmin() {
       return request.auth != null &&
-             request.auth.token.email == 'xox89m97@gmail.com' &&
+             request.auth.token.email is string &&
+             request.auth.token.email.lower() == 'xox89m97@gmail.com' &&
              request.auth.token.email_verified == true;
-    }
-
-    function isValidAdminVerification(data) {
-      return data.keys().hasAll(['proof', 'targetId', 'timestamp']) &&
-             data.keys().hasOnly(['proof', 'targetId', 'timestamp']) &&
-             data.proof is string && data.proof.size() == 64 && data.proof.matches('^[a-f0-9]+$') &&
-             isValidId(data.targetId) &&
-             data.timestamp is number && data.timestamp >= 0 &&
-             hashing.sha256(data.proof.toUtf8()).toHexString().lower() == '8be7a234efe309709f9db7788c397fd9966bc9b45b5fb1d2eab862900cbb5204';
     }
 
     // 12. Shared Music Tracks & Admin Deletion Tombstones
@@ -250,24 +242,11 @@ service cloud.firestore {
       allow read: if true;
       allow create: if isValidId(reviewId) && isValidReview(incoming());
       allow update: if false;
-      allow delete: if isValidId(reviewId) && (
-        isFirebaseEmailAdmin() ||
-        existsAfter(/databases/$(database)/documents/admin_verifications/$(reviewId))
-      );
+      allow delete: if isValidId(reviewId) && isFirebaseEmailAdmin();
     }
 
     match /admin_verifications/{actionId} {
-      // Strictly write-only: proof is never readable by any client
-      allow read: if false;
-      allow create: if isValidId(actionId) &&
-                       isValidAdminVerification(incoming()) &&
-                       incoming().targetId == actionId;
-      allow update: if isValidId(actionId) &&
-                       isValidAdminVerification(incoming()) &&
-                       incoming().targetId == actionId &&
-                       incoming().targetId == existing().targetId &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['proof', 'timestamp']);
-      allow delete: if false;
+      allow read, write: if false;
     }
 
     match /assessment_results/{resultId} {
@@ -410,10 +389,7 @@ service cloud.firestore {
                        isValidMusicTrack(incoming()) &&
                        incoming().id == trackId;
       allow update: if false;
-      allow delete: if isValidId(trackId) && (
-        isFirebaseEmailAdmin() ||
-        existsAfter(/databases/$(database)/documents/admin_verifications/$(trackId))
-      );
+      allow delete: if isValidId(trackId) && isFirebaseEmailAdmin();
     }
 
     match /music_deleted/{trackId} {
@@ -421,22 +397,13 @@ service cloud.firestore {
       allow create: if isValidId(trackId) &&
                        isValidMusicDeletion(incoming()) &&
                        incoming().trackId == trackId &&
-                       (
-                         isFirebaseEmailAdmin() ||
-                         existsAfter(/databases/$(database)/documents/admin_verifications/$(trackId))
-                       );
+                       isFirebaseEmailAdmin();
       allow update: if isValidId(trackId) &&
                        isValidMusicDeletion(incoming()) &&
                        incoming().trackId == existing().trackId &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['deletedAt']) &&
-                       (
-                         isFirebaseEmailAdmin() ||
-                         existsAfter(/databases/$(database)/documents/admin_verifications/$(trackId))
-                       );
-      allow delete: if isValidId(trackId) && (
-        isFirebaseEmailAdmin() ||
-        existsAfter(/databases/$(database)/documents/admin_verifications/$(trackId))
-      );
+                       isFirebaseEmailAdmin();
+      allow delete: if isValidId(trackId) && isFirebaseEmailAdmin();
     }
   }
 }

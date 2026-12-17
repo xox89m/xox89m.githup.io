@@ -263,7 +263,7 @@ export const MobileMenuModal: React.FC<MobileMenuModalProps> = ({
           className="w-full flex items-center justify-between gap-3 p-3 rounded-2xl bg-slate-50 dark:bg-zinc-900 border-2 border-slate-900 dark:border-zinc-700 shadow-[2px_2px_0px_#1e293b] dark:shadow-[2px_2px_0px_#000000] text-left cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <PlayerAvatar avatar={user.avatar} name={user.name} size="sm" />
+            <PlayerAvatar avatar={user.photoUrl || user.avatar} name={user.name} size="sm" />
             <div className="min-w-0">
               <div className="text-sm font-black truncate">{user.name}</div>
               <div className="text-[11px] font-bold text-slate-700 dark:text-slate-400">

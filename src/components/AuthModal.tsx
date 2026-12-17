@@ -44,11 +44,11 @@ interface Props {
   isAdmin?: boolean;
   onRegisterPassword: (username: string, password: string, avatar?: string, email?: string) => Promise<AuthActionResult>;
   onLoginPassword: (identifier: string, password: string) => Promise<AuthActionResult>;
+  onSignInGoogle?: () => Promise<AuthActionResult>;
   onLoginAdmin?: (username: string, password: string) => Promise<AuthActionResult>;
   onLogoutAdmin?: () => void;
   onSetPassword: (newPassword: string, currentPassword?: string) => Promise<AuthActionResult>;
   onCheckUsername: (username: string) => Promise<UsernameCheckResult>;
-  onLoginGoogle?: (data: { name: string; email: string; avatar?: string; id?: string }) => void;
   onLogout?: () => void;
   onUpdateProfile: (name: string, avatar: string) => Promise<AuthActionResult>;
   onDeleteReview?: (reviewId: string) => Promise<{ ok: boolean; error?: string }>;
@@ -72,6 +72,7 @@ export const AuthModal: React.FC<Props> = ({
   isAdmin = false,
   onRegisterPassword,
   onLoginPassword,
+  onSignInGoogle,
   onLoginAdmin,
   onLogoutAdmin,
   onSetPassword,
@@ -314,6 +315,30 @@ export const AuthModal: React.FC<Props> = ({
     }
   };
 
+  const handleGoogleSignIn = async () => {
+    if (!onSignInGoogle || isSubmitting) return;
+    soundManager.playClick();
+    setAuthMessage(null);
+    setIsSubmitting(true);
+    const res = await onSignInGoogle();
+    setIsSubmitting(false);
+
+    if (res.ok && res.user) {
+      soundManager.playVictory();
+      setAuthMessage({
+        type: 'success',
+        text: res.isAdmin
+          ? `เข้าสู่ระบบบัญชีแอดมิน (${res.user.email || res.user.name}) สำเร็จแล้ว`
+          : `เข้าสู่ระบบด้วยบัญชี Google (${res.user.email || res.user.name}) สำเร็จแล้ว`
+      });
+    } else {
+      setAuthMessage({
+        type: 'error',
+        text: res.error || 'ไม่สามารถเข้าสู่ระบบด้วย Google ได้ กรุณาลองใหม่อีกครั้ง'
+      });
+    }
+  };
+
   const handleAdminReverifySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!onLoginAdmin) return;
@@ -428,6 +453,11 @@ export const AuthModal: React.FC<Props> = ({
     ? reviews.filter((r) => Math.round(r.rating) === filterStar)
     : reviews;
 
+  const isGoogleAccount = Boolean(
+    !user.isGuest && (user.authProvider === 'google' || (Boolean(user.email) && !user.hasPassword))
+  );
+  const isSignedInAccount = Boolean(user.hasPassword || isGoogleAccount);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-150">
       <div 
@@ -438,7 +468,7 @@ export const AuthModal: React.FC<Props> = ({
         <div className="flex items-center justify-between border-b-2 border-slate-900 dark:border-zinc-800 bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 px-5 py-3.5 text-slate-900 shrink-0">
           <div className="flex items-center gap-2.5">
             <PlayerAvatar
-              avatar={selectedAvatar}
+              avatar={user.photoUrl || selectedAvatar}
               name={user.name}
               size="md"
               className="rounded-2xl shadow-sm border-2 border-slate-900"
@@ -451,6 +481,10 @@ export const AuthModal: React.FC<Props> = ({
                 {isAdmin ? (
                   <span className="bg-slate-950 text-amber-300 text-[9px] font-black px-2 py-0.5 rounded-md flex items-center gap-1">
                     <Shield className="h-2.5 w-2.5" /> แอดมิน
+                  </span>
+                ) : isGoogleAccount ? (
+                  <span className="bg-emerald-700 text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full flex items-center gap-0.5">
+                    <ShieldCheck className="h-2.5 w-2.5" /> บัญชี Google
                   </span>
                 ) : user.hasPassword ? (
                   <span className="bg-emerald-700 text-white text-[9px] font-bold px-1.5 py-0.2 rounded-full flex items-center gap-0.5">
@@ -465,9 +499,11 @@ export const AuthModal: React.FC<Props> = ({
               <p className="text-xs text-amber-950 font-bold">
                 {isAdmin
                   ? `บัญชีแอดมิน: ${user.name} · ดูวิเคราะห์ทุกคน ลบรีวิว และลบเพลงได้`
+                  : isGoogleAccount
+                  ? `${user.email || user.name} · เชื่อมต่อบัญชี Google จริงแล้ว`
                   : user.hasPassword
                   ? `ชื่อผู้ใช้: ${user.name} · ล็อคอินกลับรหัสเดิมได้ทุกเมื่อ`
-                  : 'ตั้งรหัสผ่านเพื่อบันทึกคะแนนและชื่อเฉพาะไม่ซ้ำใคร'}
+                  : 'เข้าสู่ระบบด้วย Google หรือตั้งรหัสผ่านเพื่อบันทึกคะแนนถาวร'}
               </p>
             </div>
           </div>
@@ -675,18 +711,58 @@ export const AuthModal: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Username & Password Account Section */}
-              {!user.hasPassword ? (
+              {/* Google + Username & Password Account Section */}
+              {!isSignedInAccount ? (
                 <div className="rounded-2xl border-2 border-blue-600 dark:border-cyan-500 bg-blue-50 dark:bg-zinc-900 p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-blue-950 dark:text-white">
                       <Mail className="h-4 w-4 text-blue-600 dark:text-cyan-400 shrink-0" />
-                      <span>ล็อคอินด้วยอีเมล / ชื่อผู้ใช้</span>
+                      <span>เข้าสู่ระบบเพื่อบันทึกคะแนนถาวร</span>
                     </div>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-200/80 dark:bg-zinc-800 text-blue-900 dark:text-cyan-300">
                       เก็บข้อมูลถาวร
                     </span>
                   </div>
+
+                  {/* Real Firebase Google Sign-In Button */}
+                  {onSignInGoogle && (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={handleGoogleSignIn}
+                        className="w-full py-2.5 px-4 bg-white dark:bg-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-700 disabled:opacity-50 active:scale-98 text-slate-900 dark:text-white font-black rounded-xl shadow-xs border-2 border-slate-900 dark:border-zinc-600 transition text-xs flex items-center justify-center gap-2.5 cursor-pointer"
+                      >
+                        <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                          <path
+                            fill="#4285F4"
+                            d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                          />
+                          <path
+                            fill="#34A853"
+                            d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                          />
+                          <path
+                            fill="#FBBC05"
+                            d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                          />
+                          <path
+                            fill="#EA4335"
+                            d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                          />
+                        </svg>
+                        <span>{isSubmitting ? 'กำลังเชื่อมต่อบัญชี Google...' : 'เข้าสู่ระบบด้วย Google'}</span>
+                      </button>
+
+                      <div className="relative flex items-center py-0.5">
+                        <div className="flex-1 border-t border-blue-200 dark:border-zinc-700" />
+                        <span className="px-2 text-[10px] font-bold text-slate-600 dark:text-slate-400">
+                          หรือใช้อีเมล / ชื่อผู้ใช้
+                        </span>
+                        <div className="flex-1 border-t border-blue-200 dark:border-zinc-700" />
+                      </div>
+                    </div>
+                  )}
 
                   {/* Sub-tabs: Register / Set Password vs Login Existing Account */}
                   <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white dark:bg-zinc-950 p-1 border border-blue-300 dark:border-zinc-800">
@@ -942,16 +1018,18 @@ export const AuthModal: React.FC<Props> = ({
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs font-black text-emerald-950 dark:text-emerald-300">
-                          บัญชีผู้ใช้ปลอดภัยด้วยรหัสผ่านแล้ว
+                          {isGoogleAccount ? 'เชื่อมต่อบัญชี Google แล้ว' : 'บัญชีผู้ใช้ปลอดภัยด้วยรหัสผ่านแล้ว'}
                         </div>
                         <div className="text-xs text-emerald-800 dark:text-emerald-400 font-bold truncate">
-                          ชื่อผู้ใช้เฉพาะของคุณ: {user.name}
+                          {isGoogleAccount
+                            ? `อีเมล: ${user.email || user.name}`
+                            : `ชื่อผู้ใช้เฉพาะของคุณ: ${user.name}`}
                         </div>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {user.id !== 'admin_xox89m' && (
+                      {user.hasPassword && user.id !== 'admin_xox89m' && (
                         <button
                           type="button"
                           onClick={() => {
@@ -978,7 +1056,7 @@ export const AuthModal: React.FC<Props> = ({
                           title="ออกจากระบบเพื่อสลับบัญชี"
                         >
                           <LogOut className="h-3 w-3" />
-                          <span>สลับบัญชี</span>
+                          <span>{isGoogleAccount ? 'ออกจากระบบ' : 'สลับบัญชี'}</span>
                         </button>
                       )}
                     </div>
@@ -995,51 +1073,13 @@ export const AuthModal: React.FC<Props> = ({
                     <div className="rounded-xl bg-amber-100/90 dark:bg-amber-950/40 border border-amber-400 dark:border-amber-700 p-2.5 text-[11px] font-bold text-amber-950 dark:text-amber-200 flex items-start gap-2">
                       <Shield className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                       <span>
-                        บัญชีแอดมิน ({user.name}) เปิดใช้งานเต็มรูปแบบ: ดูวิเคราะห์ผู้เรียนทุกคน · ลบรีวิว · ลบเพลงออกจากเพลย์ลิสต์ได้ทันที
+                        สิทธิ์แอดมินยืนยันผ่าน Google ({user.email || user.name}) แล้ว: ดูวิเคราะห์ผู้เรียนทุกคน · ลบรีวิว · ลบเพลงได้ทันที
                       </span>
                     </div>
-                  ) : user.id === 'admin_xox89m' && onLoginAdmin ? (
-                    <form onSubmit={handleAdminReverifySubmit} className="pt-2 border-t border-emerald-200 dark:border-zinc-800 space-y-2">
-                      <p className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
-                        เพื่อความปลอดภัยหลังรีเฟรชหน้า กรุณากรอกรหัสผ่านของบัญชี XOX89m เพื่อเปิดสิทธิ์แอดมินอีกครั้ง:
-                      </p>
-                      <div className="flex gap-2">
-                        <div className="relative flex-1">
-                          <input
-                            type={showAdminPass ? 'text' : 'password'}
-                            required
-                            autoComplete="off"
-                            placeholder="กรอกรหัสผ่านบัญชี XOX89m"
-                            value={adminReverifyPass}
-                            onChange={(e) => {
-                              setAdminReverifyPass(e.target.value);
-                              setAdminMessage(null);
-                            }}
-                            className="w-full rounded-xl border-2 border-amber-400 dark:border-amber-700 bg-white dark:bg-zinc-800 px-3 py-1.5 pr-9 text-xs font-bold text-slate-900 dark:text-slate-100 focus:border-amber-500 focus:outline-hidden"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowAdminPass((prev) => !prev)}
-                            className="absolute right-2.5 top-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                            aria-label={showAdminPass ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
-                          >
-                            {showAdminPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                          </button>
-                        </div>
-                        <button
-                          type="submit"
-                          disabled={isAdminSubmitting}
-                          className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-black text-xs cursor-pointer shrink-0"
-                        >
-                          {isAdminSubmitting ? 'ตรวจสอบ...' : 'ยืนยัน'}
-                        </button>
-                      </div>
-                      {adminMessage && (
-                        <div className={`text-[11px] font-bold ${adminMessage.type === 'error' ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
-                          {adminMessage.text}
-                        </div>
-                      )}
-                    </form>
+                  ) : isGoogleAccount ? (
+                    <div className="text-[11px] text-emerald-800 dark:text-emerald-300/90 leading-relaxed">
+                      คะแนนสะสม {user.totalPoints.toLocaleString()} แต้มและเหรียญรางวัลของคุณบันทึกผูกกับบัญชี Google (<strong>{user.email || user.name}</strong>) เรียบร้อยแล้ว เข้าเล่นต่อได้ทุกอุปกรณ์
+                    </div>
                   ) : (
                     <div className="text-[11px] text-emerald-800 dark:text-emerald-300/90 leading-relaxed">
                       คะแนนสะสม {user.totalPoints.toLocaleString()} แต้มและเหรียญรางวัลของคุณผูกกับบัญชีนี้แล้ว ใช้ชื่อ <strong>{user.name}</strong> พร้อมรหัสผ่านเพื่อเข้าสู่ระบบเดิมได้ทุกครั้ง

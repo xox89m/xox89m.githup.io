@@ -1,10 +1,9 @@
-import { collection, doc, setDoc, onSnapshot, writeBatch, query, limit } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { sanitizeDocId } from './onlineAuthService';
+import { collection, doc, setDoc, deleteDoc, onSnapshot, query, limit } from 'firebase/firestore';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { isVerifiedFirebaseAdmin, sanitizeDocId } from './onlineAuthService';
 import { Review, ReviewStats } from '../types';
 
 const REVIEWS_COLLECTION = 'reviews';
-const ADMIN_VERIFICATIONS_COLLECTION = 'admin_verifications';
 const LOCAL_REVIEWS_STORAGE_KEY = 'chem_game_reviews_cache';
 const HIDDEN_SEED_REVIEWS_KEY = 'chem_hidden_seed_reviews_v1';
 
@@ -169,14 +168,14 @@ export async function submitGameReview(data: {
 }
 
 /**
- * Permanently delete a review from Firestore (Admin-only via atomic cryptographic proof batch).
+ * Permanently delete a review from Firestore (strictly verified sole-owner Google Admin only).
  */
 export async function deleteGameReviewAsAdmin(
   reviewId: string,
-  adminProof: string | null
+  _adminProof?: string | null
 ): Promise<{ ok: boolean; error?: string }> {
-  if (!reviewId || !adminProof) {
-    return { ok: false, error: 'ต้องเข้าสู่ระบบแอดมินก่อนจึงจะลบรีวิวได้' };
+  if (!reviewId || !isVerifiedFirebaseAdmin(auth.currentUser)) {
+    return { ok: false, error: 'เฉพาะบัญชีแอดมินที่เข้าสู่ระบบด้วย Google เท่านั้นที่ลบรีวิวได้' };
   }
 
   // Handle removing local seed review cleanly
@@ -189,15 +188,7 @@ export async function deleteGameReviewAsAdmin(
 
   const safeReviewId = sanitizeDocId(reviewId);
   try {
-    const batch = writeBatch(db);
-    // Write-only verification proof checked via SHA-256 in firestore.rules
-    batch.set(doc(db, ADMIN_VERIFICATIONS_COLLECTION, safeReviewId), {
-      proof: adminProof,
-      targetId: safeReviewId,
-      timestamp: Date.now()
-    });
-    batch.delete(doc(db, REVIEWS_COLLECTION, safeReviewId));
-    await batch.commit();
+    await deleteDoc(doc(db, REVIEWS_COLLECTION, safeReviewId));
 
     const nextLocal = getLocalCachedReviews().filter((r) => r.id !== safeReviewId);
     saveLocalReviews(nextLocal);

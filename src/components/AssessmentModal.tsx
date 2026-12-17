@@ -48,6 +48,7 @@ interface AssessmentModalProps {
     avatar?: string,
     email?: string
   ) => Promise<AuthActionResult>;
+  onSignInGoogle?: () => Promise<AuthActionResult>;
   onCheckUsername?: (username: string) => Promise<UsernameCheckResult>;
   onComplete: (result: AssessmentResultRecord) => void;
 }
@@ -74,6 +75,7 @@ export const AssessmentModal: React.FC<AssessmentModalProps> = ({
   onUpdateOptionalName,
   onLoginPassword,
   onRegisterPassword,
+  onSignInGoogle,
   onCheckUsername,
   onComplete
 }) => {
@@ -116,7 +118,9 @@ export const AssessmentModal: React.FC<AssessmentModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       const isPrePhase = phase === 'pre';
-      const alreadySignedIn = Boolean(user.hasPassword && !user.isGuest);
+      const alreadySignedIn = Boolean(
+        !user.isGuest && (user.hasPassword || user.authProvider === 'google' || Boolean(user.email))
+      );
       setStep(isPrePhase && !alreadySignedIn ? 'account' : 'intro');
       setEntryMode('guest');
       setCurrentIndex(0);
@@ -266,6 +270,29 @@ export const AssessmentModal: React.FC<AssessmentModalProps> = ({
       setStep('intro');
     } else {
       setAuthNotice({ type: 'error', text: res.error || 'ไม่สามารถสมัครสมาชิกได้ กรุณาลองใหม่' });
+    }
+  };
+
+  // Step 1D: Real Google Sign-In via Firebase Auth Popup
+  const handleEntryGoogleSignIn = async () => {
+    if (!onSignInGoogle || authLoading) return;
+    soundManager.playClick();
+    setAuthNotice(null);
+    setNameError('');
+    setAuthLoading(true);
+    const res = await onSignInGoogle();
+    setAuthLoading(false);
+
+    if (res.ok && res.user) {
+      soundManager.playVictory();
+      setPlayerName(res.user.name);
+      setAuthNotice({
+        type: 'success',
+        text: `เข้าสู่ระบบด้วย Google (${res.user.email || res.user.name}) เรียบร้อยแล้ว`
+      });
+      setStep('intro');
+    } else {
+      setAuthNotice({ type: 'error', text: res.error || 'ไม่สามารถเข้าสู่ระบบด้วย Google ได้' });
     }
   };
 
@@ -435,6 +462,59 @@ export const AssessmentModal: React.FC<AssessmentModalProps> = ({
           {/* ==================== STEP 0: ENTRY LOGIN / MANDATORY NAME ==================== */}
           {step === 'account' && isPre && (
             <div className="space-y-4 animate-in fade-in duration-200">
+              {/* Real One-Click Google Sign-In */}
+              {onSignInGoogle && (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={handleEntryGoogleSignIn}
+                    className="w-full py-3 px-4 rounded-2xl bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 disabled:opacity-50 text-slate-900 dark:text-white font-black text-sm border-2 border-slate-900 dark:border-zinc-700 shadow-[3px_3px_0px_#1e293b] dark:shadow-[3px_3px_0px_#000000] active:translate-y-0.5 transition flex items-center justify-center gap-2.5 cursor-pointer"
+                  >
+                    <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                      />
+                    </svg>
+                    <span>{authLoading ? 'กำลังเชื่อมต่อบัญชี Google...' : 'เข้าสู่ระบบด้วย Google'}</span>
+                  </button>
+
+                  {entryMode === 'guest' && authNotice && (
+                    <div
+                      className={`flex items-center gap-1.5 text-xs font-bold p-2.5 rounded-xl border ${
+                        authNotice.type === 'error'
+                          ? 'text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 border-rose-300 dark:border-rose-800'
+                          : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800'
+                      }`}
+                    >
+                      <AlertCircle className="h-4 w-4 shrink-0" />
+                      <span>{authNotice.text}</span>
+                    </div>
+                  )}
+
+                  <div className="relative flex items-center py-0.5">
+                    <div className="flex-1 border-t border-slate-300 dark:border-zinc-800" />
+                    <span className="px-2.5 text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                      หรือเลือกวิธีอื่น
+                    </span>
+                    <div className="flex-1 border-t border-slate-300 dark:border-zinc-800" />
+                  </div>
+                </div>
+              )}
+
               {/* Mode Switcher */}
               <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-slate-200/90 dark:bg-zinc-900 border border-slate-300 dark:border-zinc-800">
                 <button

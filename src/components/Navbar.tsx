@@ -290,7 +290,7 @@ export const Navbar: React.FC<Props> = ({
             title={user.isGuest ? 'เข้าสู่ระบบ / จัดการโปรไฟล์' : `โปรไฟล์ผู้เล่น: ${user.name}`}
             className="flex items-center gap-1.5 h-9 px-3 rounded-xl border-2 border-slate-900 dark:border-zinc-700 shadow-[2px_2px_0px_#1e293b] dark:shadow-[2px_2px_0px_#27272a] bg-slate-100 dark:bg-zinc-900 hover:bg-slate-200 dark:hover:bg-zinc-800 text-slate-900 dark:text-slate-100 text-xs font-black transition active:translate-y-0.5 cursor-pointer"
           >
-            <PlayerAvatar avatar={user.avatar} name={user.name} size="xs" />
+            <PlayerAvatar avatar={user.photoUrl || user.avatar} name={user.name} size="xs" />
             <span className="max-w-[96px] truncate">
               {user.isGuest ? 'เข้าสู่ระบบ' : user.name}
             </span>

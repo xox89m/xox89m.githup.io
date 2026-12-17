@@ -414,6 +414,130 @@ app.get("/api/battle/lobby", (_req, res) => {
   res.json({ lobby: getBattleLobbyState() });
 });
 
+// Live YouTube Music Search Proxy (no API key required, cached 5 minutes)
+interface YtSearchItem {
+  id: string;
+  title: string;
+  artist: string;
+  durationSec: number;
+  thumbnailUrl: string;
+}
+const ytSearchCache = new Map<string, { ts: number; tracks: YtSearchItem[] }>();
+const YT_CACHE_TTL_MS = 5 * 60 * 1000;
+
+function parseDurationTextToSec(text?: string): number {
+  if (!text || typeof text !== "string") return 240;
+  const parts = text.trim().split(":").map((n) => parseInt(n, 10));
+  if (parts.some((n) => Number.isNaN(n))) return 240;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return 240;
+}
+
+app.get("/api/youtube/search", async (req, res) => {
+  const rawQ = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 120) : "";
+  const limitRaw = typeof req.query.limit === "string" ? parseInt(req.query.limit, 10) : 12;
+  const maxItems = Number.isFinite(limitRaw) ? Math.max(1, Math.min(20, limitRaw)) : 12;
+
+  if (rawQ.length < 1) {
+    res.json({ tracks: [] });
+    return;
+  }
+
+  const cacheKey = `${rawQ.toLowerCase()}::${maxItems}`;
+  const cached = ytSearchCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < YT_CACHE_TTL_MS) {
+    res.json({ tracks: cached.tracks });
+    return;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    const ytRes = await fetch(
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(rawQ)}`,
+      {
+        signal: controller.signal,
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          "Accept-Language": "th-TH,th;q=0.9,en-US;q=0.8,en;q=0.7"
+        }
+      }
+    );
+    clearTimeout(timer);
+
+    if (!ytRes.ok) {
+      res.status(502).json({ tracks: [], error: "YouTube search unavailable" });
+      return;
+    }
+
+    const html = await ytRes.text();
+    const match = html.match(/var ytInitialData = (\{.+?\});<\/script>/);
+    if (!match || !match[1]) {
+      res.json({ tracks: [] });
+      return;
+    }
+
+    const data = JSON.parse(match[1]);
+    const sections =
+      data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
+        ?.contents || [];
+
+    const tracks: YtSearchItem[] = [];
+    const seen = new Set<string>();
+
+    for (const sec of sections) {
+      const items = sec?.itemSectionRenderer?.contents || [];
+      for (const entry of items) {
+        const v = entry?.videoRenderer;
+        const vid = typeof v?.videoId === "string" ? v.videoId : "";
+        if (!vid || !/^[a-zA-Z0-9_-]{11}$/.test(vid) || seen.has(vid)) continue;
+
+        const titleRuns = Array.isArray(v?.title?.runs) ? v.title.runs : [];
+        const title = titleRuns
+          .map((r: { text?: string }) => r?.text || "")
+          .join("")
+          .trim()
+          .slice(0, 140);
+        if (!title) continue;
+
+        const artist = (
+          v?.ownerText?.runs?.[0]?.text ||
+          v?.longBylineText?.runs?.[0]?.text ||
+          "YouTube"
+        )
+          .trim()
+          .slice(0, 100);
+        const durationSec = parseDurationTextToSec(v?.lengthText?.simpleText);
+
+        seen.add(vid);
+        tracks.push({
+          id: vid,
+          title,
+          artist,
+          durationSec,
+          thumbnailUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`
+        });
+
+        if (tracks.length >= maxItems) break;
+      }
+      if (tracks.length >= maxItems) break;
+    }
+
+    if (ytSearchCache.size > 120) {
+      const oldestKey = ytSearchCache.keys().next().value;
+      if (oldestKey) ytSearchCache.delete(oldestKey);
+    }
+    ytSearchCache.set(cacheKey, { ts: Date.now(), tracks });
+
+    res.json({ tracks });
+  } catch (err) {
+    console.warn("YouTube search proxy failed:", err);
+    res.status(502).json({ tracks: [], error: "Search failed" });
+  }
+});
+
 // Submit / Update Score
 app.post("/api/score", (req, res) => {
   const { userId, name, avatar, pointsAdded, wonMatch, combo, gameMode, accuracy, totalAnswered, unlockedAchievements, modesPlayed } = req.body;

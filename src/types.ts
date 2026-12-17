@@ -53,6 +53,8 @@ export interface UserProfile {
   achievementsProgress?: Record<string, number>;
   exploredElements?: string[];
   hasPassword?: boolean;
+  photoUrl?: string;
+  authProvider?: 'google' | 'password' | 'guest';
 }
 
 export interface LeaderboardEntry {
